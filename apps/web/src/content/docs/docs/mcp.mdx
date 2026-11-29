@@ -12,6 +12,7 @@ toc:
   - { id: auth, label: Authentication }
   - { id: stage-and-promote, label: Stage, then promote }
   - { id: events, label: Events }
+  - { id: skills, label: Skills }
   - { id: hosted-vs-local, label: Hosted vs. local }
   - { id: tools, label: Tools }
   - { id: protocol, label: Protocol details }
@@ -221,6 +222,31 @@ contents.
 
 </section>
 
+<section id="skills">
+
+## Skills <a class="anchor" data-pagefind-ignore href="#skills" aria-label="Link to this section">#</a>
+
+The server also serves two agent skills that tell an agent when to share a visual and how to call
+these tools:
+
+- `github-screenshots`: when a screenshot or recording belongs in a PR or issue, and how to attach it.
+- `uploads-cli`: exact arguments for every tool, on this server, the local server, and the CLI.
+
+A client that supports the [MCP Skills](https://modelcontextprotocol.io/seps/2640-skills-extension)
+extension loads them from the server, with nothing to install. In any other client, add them by
+hand:
+
+```bash
+npx skills add buildinternet/uploads
+```
+
+<div class="pointer">
+  `uploads install` adds the skills too, and the [Claude Code and Codex plugin](/docs/agents#plugin)
+  bundles them with the server.
+</div>
+
+</section>
+
 <section id="hosted-vs-local">
 
 ## Hosted vs. local <a class="anchor" data-pagefind-ignore href="#hosted-vs-local" aria-label="Link to this section">#</a>
@@ -264,8 +290,7 @@ These matter only if you write your own client.
 - **Limits.** The REST API's upload limits apply, and writes are rate limited per workspace. See
   [Plans & limits](/docs/limits).
 - **Extensions.** The server supports
-  [MCP Skills](https://modelcontextprotocol.io/seps/2640-skills-extension) and
-  [MCP Events](#events). It serves the `github-screenshots` and `uploads-cli` skills as
+  [MCP Skills](#skills) and [MCP Events](#events). It serves the `github-screenshots` and `uploads-cli` skills as
   `skill://<name>/SKILL.md`, and also lists them under `resources/list` for older clients. It
   also supports the draft
   [MCP File Uploads](https://github.com/modelcontextprotocol/experimental-ext-file-uploads)
