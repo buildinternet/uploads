@@ -332,6 +332,99 @@ export async function installationToken(
   }
 }
 
+/** What GitHub reports about one App installation: who owns it and what it granted. */
+export interface InstallationInfo {
+  account: string;
+  /** "Organization" or "User". */
+  accountType: string;
+  /** Granted permissions only, e.g. `{ checks: "write", single_file: "read" }`. */
+  permissions: Record<string, string>;
+}
+
+/** KV key for `installationInfo`. Cleared by the `installation` webhook (new permissions accepted). */
+export function installationInfoKey(installationId: number | string): string {
+  return `ghinstinfo:${installationId}`;
+}
+
+/**
+ * The installation's account and granted permissions (`GET /app/installations/:id`),
+ * KV-cached like the token. Null when it can't be read; callers then behave as
+ * before and let GitHub answer.
+ */
+export async function installationInfo(
+  env: Env,
+  cfg: GithubAppConfig,
+  installationId: number,
+  fetchImpl: typeof fetch = fetch,
+): Promise<InstallationInfo | null> {
+  const key = installationInfoKey(installationId);
+  try {
+    const cached = (await env.GITHUB_CACHE.get(key, "json")) as InstallationInfo | null;
+    if (cached) return cached;
+  } catch {
+    // Fall through to GitHub.
+  }
+  try {
+    const res = await githubFetch(
+      fetchImpl,
+      `https://api.github.com/app/installations/${installationId}`,
+      { headers: githubHeaders(await appJwt(cfg)) },
+    );
+    if (!res.ok) return null;
+    const body = (await res.json()) as {
+      account?: { login?: unknown; type?: unknown };
+      permissions?: unknown;
+    };
+    if (typeof body.account?.login !== "string") return null;
+    const permissions: Record<string, string> = {};
+    if (body.permissions && typeof body.permissions === "object") {
+      for (const [name, level] of Object.entries(body.permissions)) {
+        if (typeof level === "string") permissions[name] = level;
+      }
+    }
+    const info: InstallationInfo = {
+      account: body.account.login,
+      accountType: typeof body.account.type === "string" ? body.account.type : "User",
+      permissions,
+    };
+    await env.GITHUB_CACHE.put(key, JSON.stringify(info), { expirationTtl: TOKEN_TTL }).catch(
+      () => {},
+    );
+    return info;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Permissions added after the first installs. GitHub holds them on an older
+ * installation until its owner approves them.
+ */
+export type OptionalAppPermission = "checks" | "single_file";
+
+/** Whether `permissions` covers `need` (write implies read; full contents covers a single file). */
+export function hasAppPermission(
+  permissions: Record<string, string>,
+  need: OptionalAppPermission,
+): boolean {
+  if (need === "checks") return permissions.checks === "write";
+  return permissions.single_file !== undefined || permissions.contents !== undefined;
+}
+
+/** The optional permissions this installation still has to approve. */
+export function missingAppPermissions(
+  permissions: Record<string, string>,
+): OptionalAppPermission[] {
+  return (["checks", "single_file"] as const).filter((p) => !hasAppPermission(permissions, p));
+}
+
+/** Where the installation's owner reviews (and approves) its permissions. */
+export function installationSettingsUrl(info: InstallationInfo, installationId: number): string {
+  return info.accountType === "Organization"
+    ? `https://github.com/organizations/${info.account}/settings/installations/${installationId}`
+    : `https://github.com/settings/installations/${installationId}`;
+}
+
 /** An installation token for `repo`, or null without the App or an installation. */
 export async function repoInstallationToken(
   env: Env,

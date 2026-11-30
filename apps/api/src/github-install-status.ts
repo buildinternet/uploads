@@ -19,7 +19,14 @@
  * that hasn't is the failure that actually matters.
  */
 
-import { githubAppConfig, installationForRepo } from "./github-app";
+import {
+  githubAppConfig,
+  installationForRepo,
+  installationInfo,
+  installationSettingsUrl,
+  missingAppPermissions,
+  type OptionalAppPermission,
+} from "./github-app";
 import { listRepoLinksForWorkspace } from "./github-repo-links";
 import { dbFor } from "./db-session";
 
@@ -30,6 +37,19 @@ export interface GithubInstallStatus {
   installed: boolean;
   /** How many bound repos were probed (0 means the workspace has claimed no repos yet). */
   checkedRepos: number;
+  /**
+   * Only with `{ permissions: true }`: installations behind this workspace's
+   * repos that still have to approve newer App permissions.
+   */
+  pendingPermissions?: PendingPermissions[];
+}
+
+export interface PendingPermissions {
+  /** GitHub account (org or user) that owns the installation. */
+  account: string;
+  missing: OptionalAppPermission[];
+  /** The installation's settings page on GitHub, where its owner approves. */
+  url: string;
 }
 
 /**
@@ -48,6 +68,7 @@ export async function githubInstallStatus(
   env: Env,
   workspaceName: string,
   fetchImpl: typeof fetch = fetch,
+  opts: { permissions?: boolean } = {},
 ): Promise<GithubInstallStatus> {
   const cfg = githubAppConfig(env);
   if (!cfg) return { configured: false, installed: false, checkedRepos: 0 };
@@ -67,6 +88,8 @@ export async function githubInstallStatus(
     return { configured: true, installed: false, checkedRepos: 0 };
   }
 
+  if (opts.permissions) return withPendingPermissions(env, cfg, repos, fetchImpl);
+
   // Sequential with an early exit: the common case is one or two bound repos,
   // and the first hit ends the walk before any further KV/GitHub work.
   for (const repo of repos) {
@@ -76,4 +99,40 @@ export async function githubInstallStatus(
     }
   }
   return { configured: true, installed: false, checkedRepos: repos.length };
+}
+
+/**
+ * The full walk for the settings page: every probed repo's installation, and
+ * which of them still have newer permissions to approve. Installation lookups
+ * and permissions are KV-cached, so this is mostly KV reads.
+ */
+async function withPendingPermissions(
+  env: Env,
+  cfg: NonNullable<ReturnType<typeof githubAppConfig>>,
+  repos: string[],
+  fetchImpl: typeof fetch,
+): Promise<GithubInstallStatus> {
+  const installationIds = new Set<number>();
+  for (const repo of repos) {
+    const id = await installationForRepo(env, cfg, repo, fetchImpl);
+    if (id !== null) installationIds.add(id);
+  }
+  const pendingPermissions: PendingPermissions[] = [];
+  for (const id of installationIds) {
+    const info = await installationInfo(env, cfg, id, fetchImpl);
+    if (!info) continue;
+    const missing = missingAppPermissions(info.permissions);
+    if (missing.length === 0) continue;
+    pendingPermissions.push({
+      account: info.account,
+      missing,
+      url: installationSettingsUrl(info, id),
+    });
+  }
+  return {
+    configured: true,
+    installed: installationIds.size > 0,
+    checkedRepos: repos.length,
+    pendingPermissions,
+  };
 }

@@ -269,7 +269,12 @@ const githubTitlesHandler: Handler<DualAuthVars> = async (c) => {
  */
 const githubStatusHandler: Handler<DualAuthVars> = async (c) => {
   const name = c.req.param("workspace") ?? "";
-  return c.json<GithubInstallStatus>(await githubInstallStatus(c.env, name));
+  // `?include=permissions` (the settings page) also lists installations that
+  // still have newer App permissions to approve.
+  const permissions = c.req.query("include") === "permissions";
+  return c.json<GithubInstallStatus>(
+    await githubInstallStatus(c.env, name, fetch, { permissions }),
+  );
 };
 
 /**

@@ -18,7 +18,13 @@
  * sync. Never throws: a failed check must never fail the comment sync.
  */
 import { withSpan } from "@uploads/observability/tracing";
-import { githubFetch, githubHeaders, installationToken } from "./github-app";
+import {
+  githubFetch,
+  githubHeaders,
+  hasAppPermission,
+  installationInfo,
+  installationToken,
+} from "./github-app";
 import type { GithubAppConfig } from "./github-app";
 import {
   aiNotesHeadline,
@@ -287,6 +293,9 @@ async function syncUploadsCheckUntraced(
   const fetchImpl = opts.fetchImpl ?? fetch;
   try {
     if ((await env.GITHUB_CACHE.get(checksDeniedKey(installationId))) !== null) return;
+    // Not approved yet on this installation: skip without asking GitHub.
+    const info = await installationInfo(env, cfg, installationId, fetchImpl);
+    if (info && !hasAppPermission(info.permissions, "checks")) return;
 
     const token = await installationToken(env, cfg, installationId, fetchImpl);
     if (!token) return;

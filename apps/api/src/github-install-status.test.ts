@@ -43,6 +43,44 @@ describe("githubInstallStatus", () => {
     expect(status).toEqual({ configured: true, installed: true, checkedRepos: 1 });
   });
 
+  it("lists installations still waiting to approve newer permissions", async () => {
+    const db = new UsageFakeD1();
+    await recordRepoLink(db as unknown as D1Database, "acme/web", "acme", "comment");
+    await recordRepoLink(db as unknown as D1Database, "jane/site", "acme", "comment");
+    const kv = new FakeKv();
+    kv.store.set("ghinst:acme/web", { value: "42" });
+    kv.store.set("ghinst:jane/site", { value: "43" });
+    kv.store.set("ghinstinfo:42", {
+      value: JSON.stringify({
+        account: "acme",
+        accountType: "Organization",
+        permissions: { issues: "write", checks: "write" },
+      }),
+    });
+    kv.store.set("ghinstinfo:43", {
+      value: JSON.stringify({
+        account: "jane",
+        accountType: "User",
+        permissions: { issues: "write", checks: "write", single_file: "read" },
+      }),
+    });
+    const status = await githubInstallStatus(env(db, kv, CFG_ENV), "acme", noFetch, {
+      permissions: true,
+    });
+    expect(status).toEqual({
+      configured: true,
+      installed: true,
+      checkedRepos: 2,
+      pendingPermissions: [
+        {
+          account: "acme",
+          missing: ["single_file"],
+          url: "https://github.com/organizations/acme/settings/installations/42",
+        },
+      ],
+    });
+  });
+
   it("reports not-installed when every bound repo is cached as uninstalled", async () => {
     const db = new UsageFakeD1();
     await recordRepoLink(db as unknown as D1Database, "acme/web", "acme", "comment");

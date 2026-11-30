@@ -9,6 +9,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { extractWebhookEvent, handleWebhook, type WebhookEvent } from "./github-webhook";
 import {
+  D1_EXPORT_RETRY_DELAY_SECONDS,
   GITHUB_WEBHOOK_DLQ,
   GITHUB_WEBHOOK_QUEUE,
   handleGithubWebhookBatch,
@@ -46,8 +47,9 @@ interface FakeMessage {
   attempts: number;
   acked: boolean;
   retried: boolean;
+  retryOptions?: QueueRetryOptions;
   ack(): void;
-  retry(): void;
+  retry(options?: QueueRetryOptions): void;
 }
 
 function msg(body: WebhookEvent): FakeMessage {
@@ -59,8 +61,9 @@ function msg(body: WebhookEvent): FakeMessage {
     ack() {
       m.acked = true;
     },
-    retry() {
+    retry(options?: QueueRetryOptions) {
       m.retried = true;
+      m.retryOptions = options;
     },
   };
   return m;
@@ -575,6 +578,24 @@ describe("handleGithubWebhookBatch", () => {
     expect(warn.mock.calls.map((call) => String(call[0])).join("\n")).toContain(
       "github_webhook_dlq_alert_skipped",
     );
+    warn.mockRestore();
+  });
+
+  it("delays the retry and logs a warning while a D1 export holds the database", async () => {
+    vi.mocked(findRepoLinkStrict).mockRejectedValueOnce(
+      new Error("D1_ERROR: Currently processing a long-running export."),
+    );
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const m = msg({ keys: [], merge: { repo: "o/r", num: 1 } });
+    await handleGithubWebhookBatch(batch(GITHUB_WEBHOOK_QUEUE, [m]), envWith(new FakeKv()));
+    expect(m.retried).toBe(true);
+    expect(m.retryOptions).toEqual({ delaySeconds: D1_EXPORT_RETRY_DELAY_SECONDS });
+    expect(warn.mock.calls.map((call) => String(call[0])).join("\n")).toContain(
+      "D1 export in progress",
+    );
+    expect(error).not.toHaveBeenCalled();
+    error.mockRestore();
     warn.mockRestore();
   });
 
