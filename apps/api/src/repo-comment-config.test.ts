@@ -208,6 +208,55 @@ describe("fetchRepoCommentConfig", () => {
     }
   });
 
+  it("caches a permission-denied 403 as not found", async () => {
+    const kv = new FakeKv();
+    const pem = await testPem();
+    const env = makeEnv(kv, pem);
+    const { impl, calls } = fakeFetch({
+      "/access_tokens": tokenRoute,
+      "/installation": installationRoute,
+      "/contents/.uploads.yml": () =>
+        new Response("Resource not accessible by integration", { status: 403 }),
+    });
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = impl;
+    try {
+      const first = await fetchRepoCommentConfig(env, "acme/web");
+      expect(first.found).toBe(false);
+      expect(await kv.get("repocfg:acme/web", "json")).toEqual(first);
+
+      const callsAfterFirst = calls();
+      await fetchRepoCommentConfig(env, "acme/web");
+      expect(calls()).toBe(callsAfterFirst); // cached, no re-fetch
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it("does not cache a rate-limited 403", async () => {
+    const kv = new FakeKv();
+    const pem = await testPem();
+    const env = makeEnv(kv, pem);
+    const { impl } = fakeFetch({
+      "/access_tokens": tokenRoute,
+      "/installation": installationRoute,
+      "/contents/.uploads.yml": () =>
+        new Response("rate limited", {
+          status: 403,
+          headers: { "x-ratelimit-remaining": "0" },
+        }),
+    });
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = impl;
+    try {
+      const first = await fetchRepoCommentConfig(env, "acme/web");
+      expect(first.found).toBe(false);
+      expect(await kv.get("repocfg:acme/web", "json")).toBeNull();
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
   it("caches a found-but-unparseable file (found:true, config:null, warning)", async () => {
     const kv = new FakeKv();
     const pem = await testPem();
