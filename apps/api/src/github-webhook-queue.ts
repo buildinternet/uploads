@@ -13,10 +13,17 @@
 import { withSpan } from "@uploads/observability/tracing";
 import { reportHandledError } from "@uploads/observability";
 import { authInternalHeaders } from "./auth-internal";
+import { isD1ExportInProgress } from "./db-session";
 import { processWebhookEvent, type WebhookEvent } from "./github-webhook";
 
 export const GITHUB_WEBHOOK_QUEUE = "uploads-github-webhook";
 export const GITHUB_WEBHOOK_DLQ = "uploads-github-webhook-dlq";
+
+/**
+ * Retry delay while the nightly `wrangler d1 export` holds D1. Without it the
+ * retries land within seconds and can all hit the same export window.
+ */
+export const D1_EXPORT_RETRY_DELAY_SECONDS = 60;
 
 const AUTH_INTERNAL_ORIGIN = "https://auth.internal";
 
@@ -51,6 +58,17 @@ export async function handleGithubWebhookBatch(
       );
       msg.ack();
     } catch (err) {
+      if (isD1ExportInProgress(err)) {
+        // Expected during the nightly backup: wait it out, and keep it out of Issues.
+        console.warn(
+          JSON.stringify({
+            message: "github webhook event deferred: D1 export in progress",
+            deliveryId: msg.body.deliveryId ?? null,
+          }),
+        );
+        msg.retry({ delaySeconds: D1_EXPORT_RETRY_DELAY_SECONDS });
+        continue;
+      }
       reportHandledError(
         err instanceof Error ? err : new Error("github webhook event failed; retrying"),
       );

@@ -11,7 +11,7 @@
  * the last workspace that wrote media for the PR (in practice one workspace
  * per repo, per the `github_repo_links` binding model).
  */
-import { type D1Queryable } from "./db-session";
+import { isD1ExportInProgress, type D1Queryable } from "./db-session";
 import type { ScopeCursor } from "./pr-scope";
 
 export interface PrActivity {
@@ -298,13 +298,14 @@ export async function applyPrActivityWebhook(
       .bind(input.title, input.state, ref)
       .run();
   } catch (err) {
-    console.error(
-      JSON.stringify({
-        message: "pr activity webhook update failed",
-        ref,
-        error: err instanceof Error ? err.message : String(err),
-      }),
-    );
+    const line = JSON.stringify({
+      message: "pr activity webhook update failed",
+      ref,
+      error: err instanceof Error ? err.message : String(err),
+    });
+    // Expected during the nightly backup's D1 lock (see isD1ExportInProgress).
+    if (isD1ExportInProgress(err)) console.warn(line);
+    else console.error(line);
   }
 }
 
