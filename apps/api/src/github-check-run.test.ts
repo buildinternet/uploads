@@ -419,6 +419,26 @@ describe("syncUploadsCheck", () => {
     expect(h.calls).toEqual([]);
   });
 
+  it("skips GitHub when the installation hasn't approved Checks", async () => {
+    const h = harness();
+    h.kv.store.set("ghinstinfo:42", {
+      value: JSON.stringify({
+        account: "acme",
+        accountType: "Organization",
+        permissions: { issues: "write", pull_requests: "write" },
+      }),
+    });
+    await syncUploadsCheck(
+      h.env,
+      CFG,
+      42,
+      TARGET,
+      { count: 1, heldCount: 0 },
+      { headSha: "abc123", fetchImpl: h.fetchImpl },
+    );
+    expect(h.calls).toEqual([]);
+  });
+
   it("remembers an installation without Checks permission", async () => {
     const h = harness({ listStatus: 403 });
     await syncUploadsCheck(
@@ -502,5 +522,6 @@ describe("webhook wiring", () => {
       installation: { id: 42 },
     });
     expect(ev?.keys).toContain(checksDeniedKey(42));
+    expect(ev?.keys).toContain("ghinstinfo:42");
   });
 });

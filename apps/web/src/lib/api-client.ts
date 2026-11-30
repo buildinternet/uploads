@@ -1427,6 +1427,47 @@ export async function getGithubInstalled(apiOrigin: string, name: string): Promi
   return body?.installed === true;
 }
 
+/** An installation behind the workspace's repos that still has newer App permissions to approve. */
+export interface GithubPendingPermissions {
+  account: string;
+  missing: ("checks" | "single_file")[];
+  /** The installation's settings page on GitHub. */
+  url: string;
+}
+
+/**
+ * `getGithubInstalled` plus the installations that haven't approved newer App
+ * permissions (Checks, the `.uploads.yml` file read), for the settings page.
+ * Degrades like `getGithubInstalled`: not installed, nothing pending.
+ */
+export async function getGithubStatusWithPermissions(
+  apiOrigin: string,
+  name: string,
+): Promise<{ installed: boolean; pendingPermissions: GithubPendingPermissions[] }> {
+  const result = await fetchWithTimeout(
+    `${trimOrigin(apiOrigin)}/v1/workspaces/${encodeURIComponent(name)}/github/status?include=permissions`,
+    { credentials: "include", cache: "no-store" },
+  );
+  if (result.kind === "unavailable" || !result.response.ok) {
+    return { installed: false, pendingPermissions: [] };
+  }
+  const body = (await result.response.json().catch(() => null)) as {
+    installed?: unknown;
+    pendingPermissions?: unknown;
+  } | null;
+  const pending = Array.isArray(body?.pendingPermissions) ? body.pendingPermissions : [];
+  return {
+    installed: body?.installed === true,
+    pendingPermissions: pending.filter(
+      (p): p is GithubPendingPermissions =>
+        typeof p?.account === "string" &&
+        typeof p?.url === "string" &&
+        p.url.startsWith("https://github.com/") &&
+        Array.isArray(p?.missing),
+    ),
+  };
+}
+
 /**
  * A workspace name to prefill for an account with none yet, derived from the
  * user's GitHub login. Empty string when there's nothing usable to offer.

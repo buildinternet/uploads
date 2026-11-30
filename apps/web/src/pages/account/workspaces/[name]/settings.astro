@@ -46,6 +46,8 @@ const tip = {
         >
       </div>
 
+      <div id="cs-permissions" class="ul-callout mb-4 text-[13px]" hidden></div>
+
       <div id="cs-repo-banner" class="ul-callout cs-repo-banner mb-4 text-[13px]" hidden></div>
 
       <div id="cs-error" class="ul-callout" data-state="error" role="alert" hidden></div>
@@ -400,7 +402,7 @@ const tip = {
       requireElement,
     } from "../../../../lib/account-shell";
     import {
-      getGithubInstalled,
+      getGithubStatusWithPermissions,
       getWorkspaceCommentPreview,
       getWorkspaceCommentSettings,
       getWorkspaceRepoLinks,
@@ -408,6 +410,7 @@ const tip = {
       type CommentOptionSource,
       type CommentPreview,
       type CommentPreviewResult,
+      type GithubPendingPermissions,
       type CommentSettings,
     } from "../../../../lib/api-client";
     import { renderCommentPreviewHtml } from "../../../../lib/comment-preview-sanitize";
@@ -454,6 +457,7 @@ const tip = {
 
       const csPreviewSection = requireElement<HTMLElement>("#cs-preview-section", page);
       const installEl = requireElement<HTMLElement>("#cs-install", page);
+      const permissionsEl = requireElement<HTMLElement>("#cs-permissions", page);
       const errorEl = requireElement<HTMLElement>("#cs-error", page);
       const repoBannerEl = requireElement<HTMLElement>("#cs-repo-banner", page);
       const form = requireElement<HTMLFormElement>("#cs-form", page);
@@ -836,14 +840,37 @@ const tip = {
         void revealInstallPrompt();
       }
 
-      // The install prompt only makes sense until the App is on. `getGithubInstalled`
-      // returns `true` only on an explicit `installed: true`, so any outage
-      // leaves the prompt up (nagging an installed workspace is cheaper than
-      // hiding it from one that never installed) — same call the rail uses.
+      // The install prompt only makes sense until the App is on. `installed`
+      // is `true` only on an explicit `installed: true`, so any outage leaves
+      // the prompt up (nagging an installed workspace is cheaper than hiding
+      // it from one that never installed) — same endpoint the rail uses.
+      // Also notes installations that haven't approved newer permissions.
       async function revealInstallPrompt(): Promise<void> {
-        const installed = await getGithubInstalled(apiOrigin, workspaceName);
+        const status = await getGithubStatusWithPermissions(apiOrigin, workspaceName);
         if (!stillHere()) return;
-        installEl.hidden = installed;
+        installEl.hidden = status.installed;
+        applyPermissionsNotice(status.pendingPermissions);
+      }
+
+      const PERMISSION_FEATURES: Record<string, string> = {
+        checks: "the Check for visuals check",
+        single_file: "<code>.uploads.yml</code> settings",
+      };
+
+      function applyPermissionsNotice(pending: GithubPendingPermissions[]): void {
+        permissionsEl.hidden = pending.length === 0;
+        permissionsEl.innerHTML = pending
+          .map((p) => {
+            const features = p.missing.map((m) => PERMISSION_FEATURES[m]).filter(Boolean);
+            const off = features.length > 1 ? "are" : "is";
+            return (
+              `<p>The GitHub App on <strong>${escapeHtml(p.account)}</strong> is waiting for ` +
+              `approval of new permissions, so ${features.join(" and ")} ${off} off. ` +
+              `<a href="${escapeHtml(p.url)}" target="_blank" rel="noopener noreferrer">` +
+              `Review on GitHub</a></p>`
+            );
+          })
+          .join("");
       }
 
       repoSelect.addEventListener("change", () => {

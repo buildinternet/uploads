@@ -9,8 +9,9 @@
  * - Found + parsed (even with warnings), or all six candidates 404 → cached.
  *   A committed-but-broken file shouldn't re-fetch on every render, and a
  *   repo with no config shouldn't either.
- * - A 403 that isn't a rate limit (the installation lacks contents access)
- *   → cached as not found, so a busy repo doesn't re-ask GitHub per event.
+ * - An installation that hasn't granted the file permission (an older install
+ *   that hasn't approved it) → cached as not found without asking GitHub.
+ *   A 403 that isn't a rate limit is treated the same, as a fallback.
  * - Anything transient — a non-404 contents-API failure, no App config, no
  *   installation, a token-mint failure — degrades to "not found", uncached,
  *   so the next call retries instead of pinning a bad state for the TTL.
@@ -32,7 +33,9 @@ import {
   githubAppConfig,
   githubFetch,
   githubHeaders,
+  hasAppPermission,
   installationForRepo,
+  installationInfo,
   installationToken,
 } from "./github-app";
 import type { WorkspaceRecord } from "./workspace";
@@ -97,6 +100,14 @@ export async function fetchRepoCommentConfig(
 
   const installationId = await installationForRepo(env, appCfg, repo);
   if (installationId === null) return NOT_FOUND; // not installed — uncached
+
+  // An older installation that hasn't approved the file permission: GitHub
+  // would refuse every read, so don't ask until it's approved.
+  const info = await installationInfo(env, appCfg, installationId);
+  if (info && !hasAppPermission(info.permissions, "single_file")) {
+    await cachePut(env, cacheKey, NOT_FOUND);
+    return NOT_FOUND;
+  }
 
   const token = await installationToken(env, appCfg, installationId);
   if (!token) return NOT_FOUND; // token mint failed — uncached

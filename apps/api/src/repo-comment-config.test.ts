@@ -208,6 +208,39 @@ describe("fetchRepoCommentConfig", () => {
     }
   });
 
+  it("skips the fetch when the installation hasn't granted the file permission", async () => {
+    const kv = new FakeKv();
+    const pem = await testPem();
+    const env = makeEnv(kv, pem);
+    let contentReads = 0;
+    const { impl } = fakeFetch({
+      "/access_tokens": tokenRoute,
+      "/app/installations/42": () =>
+        new Response(
+          JSON.stringify({
+            account: { login: "acme", type: "Organization" },
+            permissions: { issues: "write", pull_requests: "write" },
+          }),
+          { status: 200 },
+        ),
+      "/installation": installationRoute,
+      "/contents/": () => {
+        contentReads++;
+        return new Response("comment:\n  note: hi\n", { status: 200 });
+      },
+    });
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = impl;
+    try {
+      const result = await fetchRepoCommentConfig(env, "acme/web");
+      expect(result.found).toBe(false);
+      expect(contentReads).toBe(0);
+      expect(await kv.get("repocfg:acme/web", "json")).toEqual(result);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
   it("caches a permission-denied 403 as not found", async () => {
     const kv = new FakeKv();
     const pem = await testPem();

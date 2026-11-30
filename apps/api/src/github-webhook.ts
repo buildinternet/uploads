@@ -25,7 +25,12 @@
  */
 
 import { hasIngestableAttachmentUrl, hasRepoMediaUrl } from "./github-attachment-extract";
-import { cacheRepoPrivacy, githubAppConfig, installationForRepo } from "./github-app";
+import {
+  cacheRepoPrivacy,
+  githubAppConfig,
+  installationForRepo,
+  installationInfoKey,
+} from "./github-app";
 import { commentCacheKey, gatherCommentBody, upsertBotComment } from "./github-comment";
 import { checksDeniedKey, syncUploadsCheck } from "./github-check-run";
 import { bumpPublicTitleEpoch, titleCacheKeys } from "./github-titles";
@@ -453,9 +458,11 @@ export function extractWebhookEvent(eventType: string, payload: unknown): Webhoo
 
   if (eventType === "installation") {
     const id = (p.installation as { id?: unknown } | undefined)?.id;
-    // The denied-checks marker too: accepting a new permission (e.g.
-    // Checks: write) arrives as an `installation` event.
-    if (typeof id === "number") ev.keys.push(`ghtok:${id}`, checksDeniedKey(id));
+    // The denied-checks marker and cached permissions too: accepting a new
+    // permission (e.g. Checks: write) arrives as an `installation` event.
+    if (typeof id === "number") {
+      ev.keys.push(`ghtok:${id}`, checksDeniedKey(id), installationInfoKey(id));
+    }
     for (const repo of repoFullNames(p.repositories)) ev.keys.push(`ghinst:${repo}`);
   } else if (eventType === "installation_repositories") {
     for (const repo of repoFullNames(p.repositories_added)) ev.keys.push(`ghinst:${repo}`);
