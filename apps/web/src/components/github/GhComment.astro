@@ -1,0 +1,199 @@
+---
+/*
+ * One GitHub pull request comment, drawn the way GitHub's current UI draws
+ * it: a header with avatar, author, the Bot label and a relative time, then
+ * a markdown body. Use it wherever the site shows the uploads-sh bot comment
+ * (homepage proof tabs, docs, the settings preview).
+ *
+ * The body is the default slot. Its markdown styles are global under
+ * `.gh-comment-body`, so HTML injected at runtime (the settings preview sets
+ * innerHTML) is styled the same as static markup. Pinned to GitHub's dark
+ * palette in every site appearance.
+ *
+ * Keep the body faithful to what packages/comment-render really posts.
+ */
+interface Props {
+  author?: string;
+  avatar?: string;
+  bot?: boolean;
+  when?: string;
+  edited?: boolean;
+  label?: string;
+  /** Extra attributes for the body element, e.g. an id the page fills in. */
+  bodyId?: string;
+  class?: string;
+}
+const {
+  author = "uploads-sh",
+  avatar = "/brand/github-bot.png",
+  bot = true,
+  when = "2m ago",
+  edited = false,
+  label = `Example ${author} comment on a pull request`,
+  bodyId,
+  class: className,
+} = Astro.props;
+---
+
+<article class:list={["gh-comment", className]} aria-label={label}>
+  <header class="gh-comment-head">
+    <img src={avatar} width="20" height="20" loading="lazy" alt="" />
+    <strong>{author}</strong>
+    {bot && <span class="gh-comment-bot">Bot</span>}
+    <span class="gh-comment-when">{edited ? `${when} · edited` : when}</span>
+    <span class="gh-comment-more" aria-hidden="true">···</span>
+  </header>
+  <div class="gh-comment-body" id={bodyId}>
+    <slot />
+  </div>
+</article>
+
+<style is:global>
+  .gh-comment {
+    --gh-canvas: #0d1117;
+    --gh-head: #151b23;
+    --gh-border: #3d444d;
+    --gh-fg: #f0f6fc;
+    --gh-muted: #9198a1;
+    --gh-link: #4493f8;
+    --gh-code: #656c7633;
+    --gh-font:
+      "Mona Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial,
+      sans-serif;
+    --gh-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+    color-scheme: dark;
+    min-width: 0;
+    border: 1px solid var(--gh-border);
+    border-radius: 6px;
+    overflow: hidden;
+    background: var(--gh-canvas);
+    color: var(--gh-fg);
+    font: 14px/1.5 var(--gh-font);
+    text-align: left;
+  }
+  .gh-comment-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 16px;
+    background: var(--gh-head);
+    border-bottom: 1px solid var(--gh-border);
+    color: var(--gh-muted);
+  }
+  .gh-comment-head img {
+    flex: none;
+    border-radius: 4px;
+  }
+  .gh-comment-head strong {
+    color: var(--gh-fg);
+    font-weight: 600;
+  }
+  .gh-comment-bot {
+    border: 1px solid var(--gh-border);
+    border-radius: 2em;
+    padding: 0 7px;
+    font-size: 12px;
+    line-height: 18px;
+  }
+  .gh-comment-when {
+    white-space: nowrap;
+  }
+  .gh-comment-more {
+    margin-left: auto;
+    letter-spacing: 1px;
+  }
+  .gh-comment-body {
+    padding: 16px;
+    overflow-x: auto;
+  }
+  .gh-comment-body > :first-child {
+    margin-top: 0;
+  }
+  .gh-comment-body > :last-child {
+    margin-bottom: 0;
+  }
+  .gh-comment-body :is(h1, h2, h3, h4) {
+    margin: 24px 0 16px;
+    color: var(--gh-fg);
+    font: 600 20px/1.25 var(--gh-font);
+    letter-spacing: 0;
+  }
+  .gh-comment-body h3 {
+    font-size: 20px;
+  }
+  .gh-comment-body p {
+    margin: 0 0 16px;
+  }
+  .gh-comment-body a {
+    color: var(--gh-link);
+    text-decoration: none;
+  }
+  .gh-comment-body code {
+    padding: 0.2em 0.4em;
+    border-radius: 6px;
+    background: var(--gh-code);
+    color: inherit;
+    font: 85% var(--gh-mono);
+    font-variant-ligatures: none;
+  }
+  .gh-comment-body sub {
+    color: var(--gh-muted);
+    font-size: 12px;
+    vertical-align: baseline;
+  }
+  .gh-comment-body table {
+    width: 100%;
+    table-layout: fixed;
+    border-collapse: collapse;
+    margin: 0 0 16px;
+  }
+  .gh-comment-body :is(th, td) {
+    border: 1px solid var(--gh-border);
+    padding: 6px 13px;
+    text-align: center;
+  }
+  .gh-comment-body th {
+    font-weight: 600;
+  }
+  .gh-comment-body td {
+    vertical-align: top;
+    font-size: 13px;
+  }
+  .gh-comment-body img {
+    max-width: 100%;
+    height: auto;
+  }
+  .gh-comment-body td img {
+    display: block;
+    width: 100%;
+    margin: 4px auto 6px;
+  }
+  /* The View on uploads.sh button and the closing footer line. */
+  .gh-comment-body .gh-view {
+    display: block;
+    width: auto;
+    height: 36px;
+    margin-bottom: 16px;
+  }
+  @media (max-width: 580px) {
+    .gh-comment-head {
+      flex-wrap: wrap;
+      padding: 8px 12px;
+    }
+    .gh-comment-more {
+      display: none;
+    }
+    .gh-comment-body {
+      padding: 12px;
+    }
+    .gh-comment-body :is(th, td) {
+      padding: 4px 5px;
+    }
+    .gh-comment-body td {
+      font-size: 12px;
+    }
+    .gh-comment-body h3 {
+      font-size: 17px;
+    }
+  }
+</style>

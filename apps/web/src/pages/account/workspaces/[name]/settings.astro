@@ -10,6 +10,7 @@
  * `wideRail`) rather than in the content column — issue #365's redesign
  * moves it into the right rail, above Tip and Quick actions.
  */
+import GhComment from "../../../../components/github/GhComment.astro";
 import SettingRow from "../../../../components/settings/SettingRow.astro";
 import SettingSwitch from "../../../../components/settings/SettingSwitch.astro";
 import WorkspaceLayout from "../../../../layouts/WorkspaceLayout.astro";
@@ -278,53 +279,11 @@ const tip = {
         </select>
       </div>
 
-      <div
-        class="cs-ghc grid grid-cols-[40px_1fr] gap-3"
-        role="img"
-        aria-label="Preview of the managed GitHub attachments comment"
-      >
-        <div
-          class="cs-ghc-avatar grid h-10 w-10 place-items-center rounded-[var(--radius-md)] border border-border bg-card"
-          aria-hidden="true"
-        >
-          <svg viewBox="0 0 32 32" shape-rendering="crispEdges" class="h-8 w-8">
-            <path d="M4 0H28V4H32V28H28V32H4V28H0V4H4Z" fill="#0d1117"></path>
-            <g fill="#c27eff">
-              <path d="M14 4h4v4h-4z M10 6h4v4h-4z M18 6h4v4h-4z M6 8h4v4h-4z M22 8h4v4h-4z"></path>
-              <path
-                opacity=".55"
-                d="M14 12h4v4h-4z M10 14h4v4h-4z M18 14h4v4h-4z M6 16h4v4h-4z M22 16h4v4h-4z"
-              ></path>
-              <path
-                opacity=".28"
-                d="M14 20h4v4h-4z M10 22h4v4h-4z M18 22h4v4h-4z M6 24h4v4h-4z M22 24h4v4h-4z"
-              ></path>
-            </g>
-          </svg>
-        </div>
-        <div class="cs-ghc-bubble overflow-hidden rounded-[var(--radius-md)] border border-border">
-          <div
-            class="cs-ghc-head flex flex-wrap items-center gap-2 border-b border-border bg-card px-3.5 py-2 text-[13px] text-muted-foreground"
-          >
-            {
-              /* Name only — the `bot` chip beside it is what GitHub renders, so
-                spelling it "uploads-sh[bot]" here would double-label. */
-            }
-            <span class="cs-ghc-user font-semibold text-foreground">uploads-sh</span>
-            <span
-              class="cs-ghc-bot-chip rounded-full border border-border px-1.5 text-[12px] tracking-[0.02em] text-muted-foreground"
-              >bot</span
-            >
-            <span>commented just now</span>
-          </div>
-          <div
-            id="cs-preview-body"
-            class="cs-preview-body overflow-x-auto px-4 py-3.5 text-[13px] leading-[1.6] [&_img]:h-auto [&_img]:max-w-full [&_table]:border-collapse [&_td]:px-2 [&_td]:py-1 [&_td]:align-top"
-            aria-busy="true"
-          >
-          </div>
-        </div>
-      </div>
+      <GhComment
+        when="just now"
+        bodyId="cs-preview-body"
+        label="Preview of the managed GitHub attachments comment"
+      />
 
       <p class="settings-note muted cs-preview-footnote mt-2.5">
         Rendered from your saved settings — GitHub's own styling may differ from preview.

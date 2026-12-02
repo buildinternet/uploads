@@ -7,6 +7,8 @@
  * Recordings show the poster with a play button, as on GitHub, which strips
  * <video>. Pinned to GitHub's dark palette in both site appearances.
  */
+import GhComment from "./github/GhComment.astro";
+
 const pair = [
   { state: "Before", file: "before", caption: "A simple album list" },
   { state: "After", file: "after", caption: "Album artwork, filters, and a now-playing view" },
@@ -65,118 +67,105 @@ const tabs = [
               <span class="age">· 2m ago</span>
               <code class="sha">{tab.sha}</code>
             </div>
-            <article class="comment" aria-label="Example uploads-sh bot comment">
-              <header>
-                <img src="/brand/github-bot.png" width="20" height="20" loading="lazy" alt="" />
-                <strong>uploads-sh</strong>
-                <span class="bot">Bot</span>
-                <span class="when">2m ago · edited</span>
-                <span class="more" aria-hidden="true">
-                  ···
-                </span>
-              </header>
-              <div class="body">
-                <h3>
-                  {tab.screen} · <code>/library</code>
-                </h3>
-                {tab.id === "pair" && (
-                  <table>
-                    <tr>
-                      <th>Before</th>
-                      <th>After</th>
-                    </tr>
-                    <tr>
-                      {pair.map((shot) => (
-                        <td>
+            <GhComment edited>
+              <h3>
+                {tab.screen} · <code>/library</code>
+              </h3>
+              {tab.id === "pair" && (
+                <table>
+                  <tr>
+                    <th>Before</th>
+                    <th>After</th>
+                  </tr>
+                  <tr>
+                    {pair.map((shot) => (
+                      <td>
+                        <img
+                          src={`/preview/workflow-${shot.file}.jpg`}
+                          width="960"
+                          height="600"
+                          loading="lazy"
+                          alt={`${shot.state}: ${shot.caption}`}
+                        />
+                        {shot.caption}
+                      </td>
+                    ))}
+                  </tr>
+                </table>
+              )}
+              {tab.id === "states" && (
+                <table class="grid">
+                  <tr>
+                    {states.map((state) => (
+                      <td>
+                        <div
+                          class={`phone ${state}`}
+                          role="img"
+                          aria-label={`The library on a phone, ${state} state`}
+                        >
+                          <span class="bar" />
+                          {state === "loading" ? (
+                            Array.from({ length: 5 }, () => (
+                              <span class="row">
+                                <span class="art" />
+                                <span class="text" />
+                              </span>
+                            ))
+                          ) : (
+                            <span class="note">
+                              <b>
+                                {state === "empty" ? "No albums yet" : "Couldn’t load your library"}
+                              </b>
+                              <span>
+                                {state === "empty"
+                                  ? "Saved albums show up here."
+                                  : "Check your connection."}
+                              </span>
+                              <span class="action">{state === "empty" ? "Browse" : "Retry"}</span>
+                            </span>
+                          )}
+                        </div>
+                        <code>{state}</code>
+                      </td>
+                    ))}
+                  </tr>
+                </table>
+              )}
+              {tab.id === "recording" && (
+                <table>
+                  <tr>
+                    <th>Before</th>
+                    <th>After</th>
+                  </tr>
+                  <tr>
+                    {recording.map((shot) => (
+                      <td>
+                        <span class="poster">
                           <img
                             src={`/preview/workflow-${shot.file}.jpg`}
                             width="960"
                             height="600"
                             loading="lazy"
-                            alt={`${shot.state}: ${shot.caption}`}
+                            alt={`${shot.state}: video poster`}
                           />
-                          {shot.caption}
-                        </td>
-                      ))}
-                    </tr>
-                  </table>
-                )}
-                {tab.id === "states" && (
-                  <table class="grid">
-                    <tr>
-                      {states.map((state) => (
-                        <td>
-                          <div
-                            class={`phone ${state}`}
-                            role="img"
-                            aria-label={`The library on a phone, ${state} state`}
-                          >
-                            <span class="bar" />
-                            {state === "loading" ? (
-                              Array.from({ length: 5 }, () => (
-                                <span class="row">
-                                  <span class="art" />
-                                  <span class="text" />
-                                </span>
-                              ))
-                            ) : (
-                              <span class="note">
-                                <b>
-                                  {state === "empty"
-                                    ? "No albums yet"
-                                    : "Couldn’t load your library"}
-                                </b>
-                                <span>
-                                  {state === "empty"
-                                    ? "Saved albums show up here."
-                                    : "Check your connection."}
-                                </span>
-                                <span class="action">{state === "empty" ? "Browse" : "Retry"}</span>
-                              </span>
-                            )}
-                          </div>
-                          <code>{state}</code>
-                        </td>
-                      ))}
-                    </tr>
-                  </table>
-                )}
-                {tab.id === "recording" && (
-                  <table>
-                    <tr>
-                      <th>Before</th>
-                      <th>After</th>
-                    </tr>
-                    <tr>
-                      {recording.map((shot) => (
-                        <td>
-                          <span class="poster">
-                            <img
-                              src={`/preview/workflow-${shot.file}.jpg`}
-                              width="960"
-                              height="600"
-                              loading="lazy"
-                              alt={`${shot.state}: video poster`}
-                            />
-                          </span>
-                          {shot.caption}
-                        </td>
-                      ))}
-                    </tr>
-                  </table>
-                )}
-                <img
-                  class="view"
-                  src="/brand/comment/view-on-uploads.svg"
-                  height="36"
-                  loading="lazy"
-                  alt="View on uploads.sh"
-                />
-                <p class="foot">
-                  <code>uploads put &lt;file&gt; --pr 42</code> · <span class="link">docs</span>
-                </p>
-              </div>
-            </article>
+                        </span>
+                        {shot.caption}
+                      </td>
+                    ))}
+                  </tr>
+                </table>
+              )}
+              <img
+                class="gh-view"
+                src="/brand/comment/view-on-uploads.svg"
+                height="36"
+                loading="lazy"
+                alt="View on uploads.sh"
+              />
+              <sub>
+                <code>uploads put &lt;file&gt; --pr 42</code> · <a href="/docs/github-app">docs</a>
+              </sub>
+            </GhComment>
           </div>
         </section>
       ))
@@ -298,12 +287,10 @@ const tabs = [
     display: block;
     margin-top: 34px;
     --gh-canvas: #0d1117;
-    --gh-inset: #010409;
     --gh-head: #151b23;
     --gh-border: #3d444d;
     --gh-fg: #f0f6fc;
     --gh-muted: #9198a1;
-    --gh-code: #656c7633;
     --gh-font:
       "Mona Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial,
       sans-serif;
@@ -311,10 +298,6 @@ const tabs = [
   }
   * {
     box-sizing: border-box;
-  }
-  p,
-  h3 {
-    margin: 0;
   }
   .tabs {
     display: grid;
@@ -429,84 +412,6 @@ const tabs = [
     margin-left: auto;
     font: 12px var(--gh-mono);
   }
-  .comment {
-    border: 1px solid var(--gh-border);
-    border-radius: 6px;
-    overflow: hidden;
-  }
-  header {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 8px 16px;
-    background: var(--gh-head);
-    border-bottom: 1px solid var(--gh-border);
-    color: var(--gh-muted);
-    font-size: 14px;
-  }
-  header img {
-    border-radius: 4px;
-  }
-  header strong {
-    color: var(--gh-fg);
-    font-weight: 600;
-  }
-  .bot {
-    border: 1px solid var(--gh-border);
-    border-radius: 2em;
-    padding: 0 7px;
-    font-size: 12px;
-    line-height: 18px;
-  }
-  .when {
-    white-space: nowrap;
-  }
-  .more {
-    margin-left: auto;
-    letter-spacing: 1px;
-  }
-  .body {
-    padding: 16px;
-  }
-  h3 {
-    font: 600 20px/1.25 var(--gh-font);
-    margin-bottom: 16px;
-  }
-  code {
-    font-family: var(--gh-mono);
-    font-variant-ligatures: none;
-  }
-  .body code {
-    font-size: 85%;
-    padding: 0.2em 0.4em;
-    border-radius: 6px;
-    background: var(--gh-code);
-  }
-  table {
-    width: 100%;
-    table-layout: fixed;
-    border-collapse: collapse;
-    margin-bottom: 16px;
-  }
-  th,
-  td {
-    border: 1px solid var(--gh-border);
-    padding: 6px 13px;
-    text-align: center;
-  }
-  th {
-    font-weight: 600;
-  }
-  td {
-    vertical-align: top;
-    font-size: 13px;
-  }
-  td img {
-    display: block;
-    width: 100%;
-    height: auto;
-    margin: 4px auto 6px;
-  }
   .grid td {
     padding: 6px 8px;
   }
@@ -596,19 +501,6 @@ const tabs = [
       background-position: -150% 0;
     }
   }
-  .view {
-    display: block;
-    height: 36px;
-    width: auto;
-  }
-  .foot {
-    margin-top: 14px;
-    color: var(--gh-muted);
-    font-size: 12px;
-  }
-  .link {
-    color: #4493f8;
-  }
   .prerequisite {
     color: var(--muted);
     font: 12px/1.7 var(--sans);
@@ -635,26 +527,8 @@ const tabs = [
       padding: 10px 4px;
     }
     .sha,
-    .age,
-    .more {
+    .age {
       display: none;
-    }
-    header {
-      flex-wrap: wrap;
-      padding: 8px 12px;
-    }
-    .body {
-      padding: 12px;
-    }
-    th,
-    td {
-      padding: 4px 5px;
-    }
-    td {
-      font-size: 12px;
-    }
-    h3 {
-      font-size: 17px;
     }
   }
 </style>
