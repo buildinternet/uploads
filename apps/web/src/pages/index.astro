@@ -21,22 +21,22 @@ const pageDescription = HOME_DESCRIPTION;
 const authOrigin = SAME_ORIGIN_AUTH_BASE;
 
 // The agent setup prompt: copied via button, never rendered in full on the page.
-const agentPrompt = `Help me set up the uploads CLI (uploads.sh) and attach my first screenshot to a GitHub pull request.
+const agentPrompt = `Help me set up uploads (uploads.sh) and attach my first screenshot to a GitHub pull request.
 
-uploads.sh is the missing upload command for coding agents: one CLI that hosts screenshots, screen recordings, and other artifacts (test reports, logs, JSON, PDFs, zips) at stable URLs and keeps them in a single managed attachments comment on the PR or issue. It's open source, and free to start in the cloud.
+uploads.sh is the missing upload tool for coding agents: it hosts screenshots, screen recordings, and other artifacts (test reports, logs, JSON, PDFs, zips) at stable URLs and keeps them in a single managed attachments comment on the PR or issue. It's open source, and free to start in the cloud.
 
 Setup:
-1. Install the CLI: npm install -g @buildinternet/uploads
-2. Authenticate: uploads login (opens a browser sign-in — wait for me to approve it)
-3. Wire it into you: uploads install (adds the agent skills + MCP server so future sessions know how to use it)
+1. Add the hosted MCP server at https://agents.uploads.sh/mcp. Claude Code: claude mcp add --transport http uploads https://agents.uploads.sh/mcp. Codex: codex mcp add uploads --url https://agents.uploads.sh/mcp. In any other client, tell me where to add a remote MCP server URL.
+2. Sign in: the server opens a browser sign-in on first use. Wait for me to approve it. If the uploads tools don't show up afterwards, ask me to restart the session.
+3. Optional, when you run on my machine: install the CLI with npm install -g @buildinternet/uploads, then uploads login and uploads install. It adds page capture (uploads screenshot <url>) and a reminder before you open a PR.
 
 Then get the staged loop working end to end:
-- While you're still working, before there's a PR, capture a screenshot at each visual milestone and run uploads put <file> --state before (or --state after). On a branch, a bare put stages it automatically — no --branch flag, no PR needed yet. uploads screenshot <url> captures and hosts in one step if that's easier.
-- Page shows a secret? uploads screenshot <url> --redact '<css selector>' blacks it out before the capture is hosted.
-- Check what's queued anytime with uploads staged.
-- Open the PR (gh pr create or the GitHub UI) and the staged files promote automatically — the single attachments comment appears with no extra upload command at PR time.
-- Already have an open PR or issue to target directly instead? uploads attach <files> does that immediately.
-- Tag uploads with --meta key=value (e.g. --meta path=/settings) so we can find them again later with uploads find.
+- While you're still working, before there's a PR, capture a screenshot at each visual milestone. Call sign_upload_url with the file name, repo, branch, and state (before or after), then run the curl line it returns. No shell? Call put with the file instead.
+- With the CLI, uploads put <file> --state after does the same from a checkout, and uploads screenshot <url> --redact '<css selector>' blacks out a secret before the capture is hosted.
+- Check what's queued anytime with list_staged_media.
+- Open the PR (gh pr create or the GitHub UI). With the GitHub App installed, the staged files promote automatically and the single attachments comment appears. Without it, call promote with the branch and the PR number.
+- Already have an open PR or issue? Pass pr or issue instead of branch.
+- Tag uploads with metadata (e.g. path: /settings) so we can find them again later with find_files.
 
 Last: tell me to install the GitHub App at ${GITHUB_APP_URL} — you can't, it needs my browser and repo-owner permission. With it, comments post as the \`uploads-sh\` bot and staged screenshots promote themselves when the PR opens.
 
@@ -735,7 +735,7 @@ Source (and where to look if something breaks): https://github.com/buildinternet
     <main>
       <section class="hero" aria-labelledby="hero-heading">
         <div class="hero-copy">
-          <p class="eyebrow">CLI + MCP</p>
+          <p class="eyebrow">MCP + CLI</p>
           <h1 id="hero-heading">The upload tool for <span>coding agents.</span></h1>
           <p class="lede">
             Give Claude Code, Codex, and other coding agents a place to upload screenshots,
@@ -748,17 +748,15 @@ Source (and where to look if something breaks): https://github.com/buildinternet
             >
             <a class="cta-secondary" href="/docs">Read the docs</a>
           </div>
-          <p class="hero-note">Stable URLs. GitHub attachments. One command.</p>
+          <p class="hero-note">Stable URLs. GitHub attachments. Local and cloud agents.</p>
           <div class="cmdrow hero-install">
-            <span class="cmdtext">npm install -g @buildinternet/uploads</span>
-            <button
-              type="button"
-              data-copy="npm install -g @buildinternet/uploads"
-              aria-live="polite">copy</button
+            <span class="cmdtext">https://agents.uploads.sh/mcp</span>
+            <button type="button" data-copy="https://agents.uploads.sh/mcp" aria-live="polite"
+              >copy</button
             >
           </div>
           <p class="agent-byline">
-            Let your agent take it from here <button
+            <a href="/docs/agents">Add it to your agent</a> or let it set itself up <button
               type="button"
               data-copy={agentPrompt}
               aria-live="polite">copy setup prompt</button
@@ -943,8 +941,8 @@ Source (and where to look if something breaks): https://github.com/buildinternet
             <p class="eyebrow">Ready when you are</p>
             <h2 class="sect-head">Give your agent an upload tool.</h2>
             <p class="sect-lede">
-              Install the CLI, sign in, and add the skills and MCP server. Or copy the setup prompt
-              and let your agent help.
+              Add the MCP server to your agent and sign in. Install the CLI for your own terminal
+              and CI. Or copy the setup prompt and let your agent help.
             </p>
             <div class="cta-row">
               <a class="cta-solid" href="/login" data-home-cta>
@@ -960,6 +958,16 @@ Source (and where to look if something breaks): https://github.com/buildinternet
           </div>
           <div class="rows">
             <div class="cmdrow">
+              <span class="tag">mcp</span>
+              <span class="cmdtext"
+                >https://agents.uploads.sh/mcp <span class="comment"># add to your agent</span
+                ></span
+              >
+              <button type="button" data-copy="https://agents.uploads.sh/mcp" aria-live="polite"
+                >copy</button
+              >
+            </div>
+            <div class="cmdrow">
               <span class="tag">cli</span>
               <span class="cmdtext"
                 >npm install -g @buildinternet/uploads &amp;&amp; uploads login</span
@@ -969,13 +977,6 @@ Source (and where to look if something breaks): https://github.com/buildinternet
                 data-copy="npm install -g @buildinternet/uploads && uploads login"
                 aria-live="polite">copy</button
               >
-            </div>
-            <div class="cmdrow">
-              <span class="tag">agents</span>
-              <span class="cmdtext"
-                >uploads install <span class="comment"># skills + mcp</span></span
-              >
-              <button type="button" data-copy="uploads install" aria-live="polite">copy</button>
             </div>
             <div class="cmdrow">
               <span class="tag">prompt</span>
