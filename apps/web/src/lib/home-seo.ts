@@ -25,9 +25,9 @@ export type HomeFaqItem = {
 export const HOME_FAQ: HomeFaqItem[] = [
   {
     q: "How do I attach a screenshot to a GitHub PR from Claude Code?",
-    a: `<p>Install the CLI with <code>npm install -g @buildinternet/uploads</code>. Sign in with <code>uploads login</code>, then run <code>uploads install</code> so Claude Code, Codex, and CI know the commands.</p>
-<p>On your branch, run <code>uploads put ./screenshot.png</code>. The file gets a stable public URL immediately. When the pull request opens, staged files land in one attachments comment, and that comment updates when you upload again.</p>
-<p>A pull request that is already open takes <code>uploads attach ./screenshot.png</code>. A Claude Code cloud session with no local shell uses the <a href="/guides/cloud-agent-screenshots">hosted MCP server</a> at <code>agents.uploads.sh</code>.</p>`,
+    a: `<p>Add the uploads MCP server to Claude Code with <code>claude mcp add --transport http uploads https://agents.uploads.sh/mcp</code> and sign in. The same server works in Claude Code on the web, Codex, Cursor, and any other MCP client.</p>
+<p>Claude Code uploads each screenshot with the repo and branch. The file gets a stable public URL immediately. When the pull request opens, staged files land in one attachments comment, and that comment updates when you upload again.</p>
+<p>Prefer a terminal? Install the CLI with <code>npm install -g @buildinternet/uploads</code> and run <code>uploads put ./screenshot.png</code> on your branch. See <a href="/guides/coding-agent-screenshots">the coding agents guide</a>.</p>`,
   },
   {
     q: "Why does gh have no attachment upload for a GitHub App token?",
