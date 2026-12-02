@@ -1,0 +1,220 @@
+---
+/*
+ * The homepage's CI illustration: a pull request's merge status panel as
+ * GitHub draws it, with the required Check for visuals check failing. Row
+ * text follows the check run's real title ("Missing: mobile"). Pinned to
+ * GitHub's dark palette in both site appearances.
+ */
+const passing = [
+  { name: "CI / build (pull_request)", detail: "Successful in 2m" },
+  { name: "CI / test (pull_request)", detail: "Successful in 4m" },
+];
+const xIcon =
+  "M2.343 13.657A8 8 0 1 1 13.658 2.343 8 8 0 0 1 2.343 13.657ZM6.03 4.97a.751.751 0 0 0-1.042.018.751.751 0 0 0-.018 1.042L6.94 8 4.97 9.97a.749.749 0 0 0 .326 1.275.749.749 0 0 0 .734-.215L8 9.06l1.97 1.97a.749.749 0 0 0 1.275-.326.749.749 0 0 0-.215-.734L9.06 8l1.97-1.97a.749.749 0 0 0-.326-1.275.749.749 0 0 0-.734.215L8 6.94Z";
+const checkIcon =
+  "M8 16A8 8 0 1 1 8 0a8 8 0 0 1 0 16Zm3.78-9.72a.751.751 0 0 0-.018-1.042.751.751 0 0 0-1.042-.018L6.75 9.19 5.28 7.72a.751.751 0 0 0-1.042.018.751.751 0 0 0-.018 1.042l2 2a.75.75 0 0 0 1.06 0Z";
+---
+
+<div
+  class="merge-box"
+  role="img"
+  aria-label="A pull request's merge status: build and test pass, the required Check for visuals check fails with Missing: mobile, and merging is blocked"
+>
+  <div class="summary">
+    <svg class="big bad" viewBox="0 0 16 16" aria-hidden="true"><path d={xIcon}></path></svg>
+    <div>
+      <strong>Some checks were not successful</strong>
+      <span>1 failing, 2 successful checks</span>
+    </div>
+    <svg class="chev" viewBox="0 0 16 16" aria-hidden="true"
+      ><path
+        d="M12.78 5.22a.749.749 0 0 1 0 1.06l-4.25 4.25a.749.749 0 0 1-1.06 0L3.22 6.28a.749.749 0 1 1 1.06-1.06L8 8.939l3.72-3.719a.749.749 0 0 1 1.06 0Z"
+      ></path></svg
+    >
+  </div>
+  <div class="list">
+    <p class="group">1 failing check</p>
+    <div class="check">
+      <svg class="bad" viewBox="0 0 16 16" aria-hidden="true"><path d={xIcon}></path></svg>
+      <img src="/brand/github-bot.png" width="20" height="20" loading="lazy" alt="" />
+      <span class="name"><b>Check for visuals</b> Failing after 3s — Missing: mobile</span>
+      <span class="required">Required</span>
+    </div>
+    <p class="group">2 successful checks</p>
+    {
+      passing.map((check) => (
+        <div class="check">
+          <svg class="ok" viewBox="0 0 16 16" aria-hidden="true">
+            <path d={checkIcon} />
+          </svg>
+          <span class="app" aria-hidden="true" />
+          <span class="name">
+            <b>{check.name}</b> {check.detail}
+          </span>
+        </div>
+      ))
+    }
+  </div>
+  <div class="blocked">
+    <svg class="big" viewBox="0 0 16 16" aria-hidden="true"
+      ><path
+        d="M4 4a4 4 0 0 1 8 0v2h.25c.966 0 1.75.784 1.75 1.75v5.5A1.75 1.75 0 0 1 12.25 15h-8.5A1.75 1.75 0 0 1 2 13.25v-5.5C2 6.784 2.784 6 3.75 6H4Zm8.25 3.5h-8.5a.25.25 0 0 0-.25.25v5.5c0 .138.112.25.25.25h8.5a.25.25 0 0 0 .25-.25v-5.5a.25.25 0 0 0-.25-.25ZM10.5 6V4a2.5 2.5 0 1 0-5 0v2Z"
+      ></path></svg
+    >
+    <div>
+      <strong>Merging is blocked</strong>
+      <span>The required check Check for visuals has not succeeded.</span>
+    </div>
+  </div>
+  <div class="actions"><span class="merge">Squash and merge</span></div>
+</div>
+
+<style>
+  .merge-box {
+    --gh-canvas: #0d1117;
+    --gh-inset: #010409;
+    --gh-head: #151b23;
+    --gh-border: #3d444db3;
+    --gh-fg: #f0f6fc;
+    --gh-muted: #9198a1;
+    min-width: 0;
+    border: 1px solid var(--gh-border);
+    border-radius: 6px;
+    overflow: hidden;
+    background: var(--gh-canvas);
+    color: var(--gh-fg);
+    font:
+      14px/1.5 "Mona Sans",
+      -apple-system,
+      BlinkMacSystemFont,
+      "Segoe UI",
+      "Noto Sans",
+      Helvetica,
+      Arial,
+      sans-serif;
+  }
+  svg {
+    flex: none;
+    width: 16px;
+    height: 16px;
+    fill: currentColor;
+  }
+  .bad {
+    color: #f85149;
+  }
+  .ok {
+    color: #3fb950;
+  }
+  .summary,
+  .blocked {
+    display: flex;
+    gap: 12px;
+    align-items: flex-start;
+    padding: 16px;
+  }
+  .summary {
+    background: var(--gh-head);
+    border-bottom: 1px solid var(--gh-border);
+  }
+  .big {
+    width: 32px;
+    height: 32px;
+  }
+  .summary strong,
+  .blocked strong {
+    display: block;
+    font-size: 16px;
+    font-weight: 600;
+    line-height: 1.4;
+  }
+  .summary span,
+  .blocked span {
+    color: var(--gh-muted);
+  }
+  .chev {
+    margin-left: auto;
+    align-self: center;
+    color: var(--gh-muted);
+  }
+  .list {
+    padding: 8px 16px 12px;
+    background: var(--gh-inset);
+    border-bottom: 1px solid var(--gh-border);
+  }
+  .group {
+    margin: 6px 0 2px;
+    color: var(--gh-muted);
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .check {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    padding: 7px 0;
+  }
+  .check + .check {
+    border-top: 1px solid var(--gh-border);
+  }
+  .check img,
+  .app {
+    flex: none;
+    width: 20px;
+    height: 20px;
+    border-radius: 4px;
+  }
+  .app {
+    background: #2f81f7
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M6 4.5v7l5.5-3.5z' fill='white'/%3E%3C/svg%3E")
+      center / 14px no-repeat;
+  }
+  .name {
+    flex: 1;
+    min-width: 0;
+    color: var(--gh-muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .name b {
+    color: var(--gh-fg);
+    font-weight: 400;
+    margin-right: 0.4ch;
+  }
+  .required {
+    flex: none;
+    border: 1px solid var(--gh-border);
+    border-radius: 2em;
+    padding: 0 7px;
+    color: var(--gh-muted);
+    font-size: 12px;
+    line-height: 18px;
+  }
+  .blocked .big {
+    color: var(--gh-muted);
+    padding: 7px;
+    border-radius: 50%;
+    background: #656c7640;
+  }
+  .actions {
+    padding: 0 16px 16px 60px;
+  }
+  .merge {
+    display: inline-block;
+    padding: 5px 16px;
+    border: 1px solid var(--gh-border);
+    border-radius: 6px;
+    background: #21262d;
+    color: #656c76;
+    font-weight: 500;
+  }
+  @media (max-width: 580px) {
+    .actions {
+      padding-left: 16px;
+    }
+    .summary strong,
+    .blocked strong {
+      font-size: 15px;
+    }
+  }
+</style>
