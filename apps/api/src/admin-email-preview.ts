@@ -3,6 +3,9 @@
  * Placeholder tokens only — links do not complete a real auth/invite flow.
  */
 import {
+  EMAIL_FROM,
+  EMAIL_REPLY_TO,
+  INVITE_FROM,
   renderEnrollmentInvitationEmail,
   renderMagicLinkEmail,
   renderMemberJoinAdminNoticeEmail,
@@ -28,8 +31,6 @@ export const EMAIL_PREVIEW_TYPES = [
 export type EmailPreviewType = (typeof EMAIL_PREVIEW_TYPES)[number]["id"];
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const AUTH_FROM = { name: "uploads.sh", email: "noreply@uploads.sh" } as const;
-const INVITE_FROM = { name: "uploads.sh", email: "invites@uploads.sh" } as const;
 
 export function isEmailPreviewType(value: unknown): value is EmailPreviewType {
   return typeof value === "string" && EMAIL_PREVIEW_TYPES.some((t) => t.id === value);
@@ -56,7 +57,7 @@ function renderPreview(type: EmailPreviewType, origin: string) {
   switch (type) {
     case "magic-link":
       return {
-        from: AUTH_FROM,
+        from: EMAIL_FROM,
         ...renderMagicLinkEmail({
           url: `${origin}/api/auth/magic-link/verify?token=preview-example`,
           webOrigin: origin,
@@ -64,7 +65,7 @@ function renderPreview(type: EmailPreviewType, origin: string) {
       };
     case "org-invitation":
       return {
-        from: AUTH_FROM,
+        from: EMAIL_FROM,
         ...renderOrgInvitationEmail({
           url: `${origin}/accept-invitation/preview-example`,
           organizationName: "preview-workspace",
@@ -74,7 +75,7 @@ function renderPreview(type: EmailPreviewType, origin: string) {
       };
     case "member-joined":
       return {
-        from: AUTH_FROM,
+        from: EMAIL_FROM,
         ...renderMemberJoinedEmail({
           organizationName: "preview-workspace",
           memberEmail: "new-member@example.com",
@@ -83,7 +84,7 @@ function renderPreview(type: EmailPreviewType, origin: string) {
       };
     case "member-join-admin-notice":
       return {
-        from: AUTH_FROM,
+        from: EMAIL_FROM,
         ...renderMemberJoinAdminNoticeEmail({
           organizationName: "preview-workspace",
           organizationSlug: "preview-workspace",
@@ -93,7 +94,7 @@ function renderPreview(type: EmailPreviewType, origin: string) {
       };
     case "usage-limit-alert":
       return {
-        from: AUTH_FROM,
+        from: EMAIL_FROM,
         ...renderUsageAlertEmail({
           organizationName: "preview-workspace",
           organizationSlug: "preview-workspace",
@@ -107,7 +108,7 @@ function renderPreview(type: EmailPreviewType, origin: string) {
       };
     case "welcome":
       return {
-        from: AUTH_FROM,
+        from: EMAIL_FROM,
         ...renderWelcomeEmail({
           workspaceName: "preview-workspace",
           webOrigin: origin,
@@ -124,7 +125,7 @@ function renderPreview(type: EmailPreviewType, origin: string) {
       };
     case "cli-upgrade":
       return {
-        from: AUTH_FROM,
+        from: EMAIL_FROM,
         ...renderCliUpgradeEmail({
           currentVersion: "0.58.2",
           minimumVersion: "0.59.0",
@@ -149,7 +150,7 @@ export async function sendEmailPreview(
 
   const { from, subject, text, html } = renderPreview(type, webOrigin(env));
   try {
-    await env.EMAIL.send({ to, from, subject, text, html });
+    await env.EMAIL.send({ to, from, replyTo: EMAIL_REPLY_TO, subject, text, html });
   } catch (err) {
     throw new ServiceUnavailableError("failed to send preview email", {
       code: "email_send_failed",

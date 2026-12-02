@@ -15,7 +15,7 @@ describe("sendWelcomeEmail", () => {
     warn.mockRestore();
   });
 
-  it("sends from noreply@uploads.sh with the welcome template", async () => {
+  it("sends from noreply@send.uploads.sh with the welcome template", async () => {
     const send = vi.fn().mockResolvedValue({});
     await sendWelcomeEmail(
       { EMAIL: { send }, WEB_ORIGIN: "https://uploads.sh" },
@@ -24,7 +24,8 @@ describe("sendWelcomeEmail", () => {
     expect(send).toHaveBeenCalledTimes(1);
     const args = send.mock.calls[0]?.[0];
     expect(args.to).toBe("new@example.com");
-    expect(args.from).toEqual({ name: "uploads.sh", email: "noreply@uploads.sh" });
+    expect(args.from).toEqual({ name: "uploads.sh", email: "noreply@send.uploads.sh" });
+    expect(args.replyTo).toBe("hi@uploads.sh");
     expect(args.subject).toBe("Welcome to uploads.sh");
     expect(args.html).toContain("uploads install");
     expect(args.html).toContain("acme");

@@ -7,6 +7,8 @@ import { and, eq } from "drizzle-orm";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 import {
   digestDeliveryId,
+  EMAIL_FROM,
+  EMAIL_REPLY_TO,
   renderWeeklyDigestEmail,
   type WeeklyDigestKind,
   type WeeklyDigestMessage,
@@ -20,12 +22,11 @@ import {
 } from "./digest-token";
 import * as schema from "./schema";
 
-const FROM = { name: "uploads.sh", email: "noreply@uploads.sh" } as const;
-
 export interface DigestEmailBinding {
   send: (message: {
     to: string;
     from: { name: string; email: string };
+    replyTo?: string;
     subject: string;
     text?: string;
     html?: string;
@@ -102,7 +103,8 @@ export async function sendWeeklyDigests(
       }
       await env.EMAIL.send({
         to: message.to,
-        from: FROM,
+        from: EMAIL_FROM,
+        replyTo: EMAIL_REPLY_TO,
         subject: rendered.subject,
         text: rendered.text,
         html: rendered.html,

@@ -316,8 +316,8 @@
       },
     ],
   },
-  // Transactional email (Cloudflare Email Sending). uploads.sh is onboarded for
-  // sending; invites are delivered from invites@uploads.sh. Add "remote": true
+  // Transactional email (Cloudflare Email Sending). send.uploads.sh is onboarded
+  // for sending; senders live in packages/email/src/senders.ts. Add "remote": true
   // here to route real sends through `wrangler dev` (remove before deploy).
   "send_email": [{ "name": "EMAIL" }],
   // One binding per same-account bucket a workspace wants binding-mode I/O on.

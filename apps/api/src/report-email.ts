@@ -2,10 +2,9 @@
  * Fire-and-forget operator mail for feedback reports (`POST /v1/reports`).
  * Never throws: mail must not fail a report that already landed in D1.
  */
-import { renderReportEmail, type ReportEmailInput } from "@uploads/email";
+import { EMAIL_FROM, renderReportEmail, type ReportEmailInput } from "@uploads/email";
 import type { AbuseNotifyEnv } from "./abuse-email";
 
-const FROM = { name: "uploads.sh", email: "noreply@uploads.sh" } as const;
 export const REPORT_NOTIFY_TO = "hi@uploads.sh";
 
 const MAX_PER_HOUR = 30;
@@ -40,7 +39,7 @@ export async function notifyReport(
       console.warn(`[api email] no EMAIL binding — report not sent. "${subject}". id=${row.id}`);
       return;
     }
-    await env.EMAIL.send({ to: REPORT_NOTIFY_TO, from: FROM, subject, text, html });
+    await env.EMAIL.send({ to: REPORT_NOTIFY_TO, from: EMAIL_FROM, subject, text, html });
     console.log(JSON.stringify({ component: "reports", event: "notify-sent", id: row.id }));
   } catch (err) {
     console.error(

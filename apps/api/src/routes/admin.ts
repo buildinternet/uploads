@@ -1,4 +1,4 @@
-import { renderEnrollmentInvitationEmail } from "@uploads/email";
+import { EMAIL_REPLY_TO, INVITE_FROM, renderEnrollmentInvitationEmail } from "@uploads/email";
 import {
   AppError,
   ConflictError,
@@ -58,14 +58,12 @@ const SECONDS_PER_DAY = 24 * 60 * 60;
 const MAX_ENROLLMENT_SECONDS = SECONDS_PER_DAY;
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-// Invitations are delivered from this address; uploads.sh is onboarded for
-// Cloudflare Email Sending, so any @uploads.sh sender works.
-const INVITE_FROM = { name: "uploads.sh", email: "invites@uploads.sh" } as const;
 
 function inviteEmail(to: string, workspaceName: string, link: string, expiresAt: string) {
   return {
     to,
     from: INVITE_FROM,
+    replyTo: EMAIL_REPLY_TO,
     ...renderEnrollmentInvitationEmail({ workspaceName, link, expiresAt }),
   };
 }

@@ -7,7 +7,7 @@
  */
 import { eq } from "drizzle-orm";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
-import { renderCliUpgradeEmail } from "@uploads/email";
+import { EMAIL_FROM, EMAIL_REPLY_TO, renderCliUpgradeEmail } from "@uploads/email";
 import {
   digestUnsubscribeBase,
   signUpdatesUnsubscribe,
@@ -16,8 +16,6 @@ import {
 } from "./digest-token";
 import { unsubscribeShell, type DigestSendEnv } from "./notify-weekly-digest";
 import * as schema from "./schema";
-
-const FROM = { name: "uploads.sh", email: "noreply@uploads.sh" } as const;
 
 export interface CliUpgradeMessage {
   userId: string;
@@ -61,7 +59,8 @@ export async function sendCliUpgradeEmails(
       }
       await env.EMAIL.send({
         to: message.to,
-        from: FROM,
+        from: EMAIL_FROM,
+        replyTo: EMAIL_REPLY_TO,
         subject: rendered.subject,
         text: rendered.text,
         html: rendered.html,

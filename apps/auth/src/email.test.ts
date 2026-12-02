@@ -32,7 +32,7 @@ describe("sendAuthEmail", () => {
     warn.mockRestore();
   });
 
-  it("sends from noreply@uploads.sh when EMAIL binding is present", async () => {
+  it("sends from noreply@send.uploads.sh when EMAIL binding is present", async () => {
     const send = vi.fn().mockResolvedValue({});
     const EMAIL: EmailBinding = { send };
     await sendAuthEmail(
@@ -46,7 +46,8 @@ describe("sendAuthEmail", () => {
     expect(send).toHaveBeenCalledTimes(1);
     const args = send.mock.calls[0]?.[0];
     expect(args.to).toBe("a@example.com");
-    expect(args.from).toEqual({ name: "uploads.sh", email: "noreply@uploads.sh" });
+    expect(args.from).toEqual({ name: "uploads.sh", email: "noreply@send.uploads.sh" });
+    expect(args.replyTo).toBe("hi@uploads.sh");
     expect(args.subject).toContain("Sign in");
     expect(args.text).toContain("https://auth.uploads.sh/x");
   });
