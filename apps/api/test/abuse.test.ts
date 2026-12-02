@@ -162,7 +162,7 @@ describe("notifyAbuseReport", () => {
     expect(send).toHaveBeenCalledTimes(1);
     const args = send.mock.calls[0]?.[0];
     expect(args?.to).toBe(ABUSE_NOTIFY_TO);
-    expect(args?.from.email).toBe("noreply@uploads.sh");
+    expect(args?.from.email).toBe("noreply@send.uploads.sh");
     expect(args?.subject).toMatch(/^\[abuse\] copyright:/);
   });
 });

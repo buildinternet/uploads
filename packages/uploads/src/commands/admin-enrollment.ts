@@ -17,7 +17,7 @@ Options:
   --expires-in <seconds> Default: server policy
   --token-expires-in <seconds>  Upload token lifetime (default: server policy)
   --scopes <list>        Comma-separated files:read,files:write,files:delete
-  --email <address>      Email the invite link to this recipient (from invites@uploads.sh)
+  --email <address>      Email the invite link to this recipient (from invites@send.uploads.sh)
   --separate-code        Two-channel output: non-secret page URL + separate code
   --api-url <url>        Default: https://api.uploads.sh
   --web-url <url>        Invite-page origin (defaults from --api-url)

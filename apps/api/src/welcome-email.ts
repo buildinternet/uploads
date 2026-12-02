@@ -2,15 +2,14 @@
  * Self-serve first-workspace welcome. Auth invite-accept uses sendAuthEmail.
  * Never throws — mail must not fail workspace creation.
  */
-import { renderWelcomeEmail } from "@uploads/email";
-
-const FROM = { name: "uploads.sh", email: "noreply@uploads.sh" } as const;
+import { EMAIL_FROM, EMAIL_REPLY_TO, renderWelcomeEmail } from "@uploads/email";
 
 type Env = {
   EMAIL?: {
     send: (message: {
       to: string;
       from: { name: string; email: string };
+      replyTo?: string;
       subject: string;
       text?: string;
       html?: string;
@@ -34,7 +33,14 @@ export async function sendWelcomeEmail(
   }
 
   try {
-    await env.EMAIL.send({ to: args.to, from: FROM, subject, text, html });
+    await env.EMAIL.send({
+      to: args.to,
+      from: EMAIL_FROM,
+      replyTo: EMAIL_REPLY_TO,
+      subject,
+      text,
+      html,
+    });
     console.log(`[api email] sent "${subject}" to ${args.to}`);
   } catch (err) {
     console.error(

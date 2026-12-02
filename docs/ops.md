@@ -337,7 +337,7 @@ pnpm --filter @uploads/auth exec wrangler secret put OPERATOR_ALERT_EMAIL
 A second cron, Monday 14:00 UTC (`0 14 * * 1`), sends the optional weekly
 digest. It does not delete anything. The handler dispatches on the cron
 string, so the Monday run does not repeat the daily sweeps. Mail goes out
-through the auth worker's existing `EMAIL` binding (`noreply@uploads.sh`).
+through the auth worker's existing `EMAIL` binding (`noreply@send.uploads.sh`).
 Unsubscribe links are HMAC-signed with `BETTER_AUTH_SECRET`. There is no
 new secret.
 
@@ -678,7 +678,7 @@ single-use code rides in the URL fragment, so share the link over a single trust
 channel and treat it like a password. Add `--separate-code` for two-channel output—a
 non-secret page URL plus a code you deliver separately—when a deployment prefers it.
 Pass `--email <address>` to deliver the link by email instead of printing it—sent
-from `invites@uploads.sh` via Cloudflare Email Sending (`uploads.sh` is onboarded).
+from `invites@send.uploads.sh` via Cloudflare Email Sending (`send.uploads.sh` is onboarded).
 Delivery is rate-limited per recipient and audit-logged (`invite_emailed`) with only
 the workspace, recipient, and page id—never the code or link. If delivery fails the
 invite is still created and the CLI prints the link as a fallback.

@@ -143,9 +143,10 @@
       "AUTH_INTERNAL_KEY",
     ],
   },
-  // Magic-link delivery. uploads.sh is onboarded for Cloudflare Email Sending;
-  // all auth mail comes from noreply@uploads.sh (D7).
-  "send_email": [{ "name": "EMAIL", "allowed_sender_addresses": ["noreply@uploads.sh"] }],
+  // Magic-link delivery. send.uploads.sh is onboarded for Cloudflare Email
+  // Sending; all auth mail comes from noreply@send.uploads.sh (EMAIL_FROM in
+  // packages/email/src/senders.ts).
+  "send_email": [{ "name": "EMAIL", "allowed_sender_addresses": ["noreply@send.uploads.sh"] }],
   // Service binding to apps/api (Stripe phase 2, task 4): lets
   // src/billing-bridge.ts POST /internal/billing/plan over the binding when
   // a Stripe webhook changes an org's subscription, mirroring apps/api's own
@@ -212,7 +213,7 @@
   // plain secrets above are NOT bindings declared per-config-block — they
   // live on the Worker script itself, so previews see the same ones prod
   // does unless a branch overrides one with `wrangler preview secret put`.
-  // Note a preview CAN send real mail from noreply@uploads.sh, but only
+  // Note a preview CAN send real mail from noreply@send.uploads.sh, but only
   // explicit flows (magic links) do.
   //
   // Issue #754 item 1 cutover (2026-08): the preview D1 is now
@@ -240,7 +241,7 @@
         "database_id": "b8c82095-b471-4e3a-8634-56e0861e43f1",
       },
     ],
-    "send_email": [{ "name": "EMAIL", "allowed_sender_addresses": ["noreply@uploads.sh"] }],
+    "send_email": [{ "name": "EMAIL", "allowed_sender_addresses": ["noreply@send.uploads.sh"] }],
     "services": [
       {
         "binding": "API",

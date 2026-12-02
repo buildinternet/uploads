@@ -13,6 +13,7 @@ export {
   renderMemberJoinedEmail,
   renderOrgInvitationEmail,
 } from "./invites";
+export { EMAIL_FROM, EMAIL_REPLY_TO, INVITE_FROM } from "./senders";
 export { renderWelcomeEmail } from "./welcome";
 export { renderUploadHeldEmail } from "./holds";
 export { CLI_INSTALL_COMMAND, renderCliUpgradeEmail } from "./updates";

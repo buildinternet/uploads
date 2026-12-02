@@ -2,9 +2,8 @@
  * Fire-and-forget abuse-report mail → abuse@uploads.sh.
  * Never throws — mail must not fail a report that already landed in D1.
  */
-import { renderAbuseReportEmail } from "@uploads/email";
+import { EMAIL_FROM, renderAbuseReportEmail } from "@uploads/email";
 
-const FROM = { name: "uploads.sh", email: "noreply@uploads.sh" } as const;
 export const ABUSE_NOTIFY_TO = "abuse@uploads.sh";
 
 const DEFAULT_MAX_PER_HOUR = 20;
@@ -77,7 +76,7 @@ export async function notifyAbuseReport(env: AbuseNotifyEnv, row: AbuseNotifyRow
       return;
     }
 
-    await env.EMAIL.send({ to: ABUSE_NOTIFY_TO, from: FROM, subject, text, html });
+    await env.EMAIL.send({ to: ABUSE_NOTIFY_TO, from: EMAIL_FROM, subject, text, html });
     console.log(JSON.stringify({ component: "abuse", event: "notify-sent", id: row.id }));
   } catch (err) {
     console.error(

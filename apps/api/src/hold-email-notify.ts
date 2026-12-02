@@ -8,12 +8,10 @@
  * send leave the hold in place and never throw.
  */
 
-import { renderUploadHeldEmail } from "@uploads/email";
+import { EMAIL_FROM, EMAIL_REPLY_TO, renderUploadHeldEmail } from "@uploads/email";
 import { dbFor, type D1Queryable } from "./db-session";
 import { filePageUrl } from "./files-core";
 import type { HoldReason } from "./upload-hold";
-
-const FROM = { name: "uploads.sh", email: "noreply@uploads.sh" } as const;
 
 const UPLOADER_ID_KEY = "gh.uploader-id";
 
@@ -22,6 +20,7 @@ type EmailBinding = {
   send: (message: {
     to: string;
     from: { name: string; email: string };
+    replyTo?: string;
     subject: string;
     text?: string;
     html?: string;
@@ -103,7 +102,14 @@ export async function emailHold(
           webOrigin: env.WEB_ORIGIN,
         });
         try {
-          await email.send({ to: r.email, from: FROM, subject, text, html });
+          await email.send({
+            to: r.email,
+            from: EMAIL_FROM,
+            replyTo: EMAIL_REPLY_TO,
+            subject,
+            text,
+            html,
+          });
           return true;
         } catch {
           return false;

@@ -194,7 +194,7 @@ describe("auth routes", () => {
     expect(emailOutbox).toHaveLength(1);
     const sent = emailOutbox[0]!;
     expect(sent.to).toBe("adopter@example.com");
-    expect(sent.from).toMatchObject({ email: "invites@uploads.sh" });
+    expect(sent.from).toMatchObject({ email: "invites@send.uploads.sh" });
     // The magic link (with the code fragment) is delivered, but the raw code is
     // never logged; the email body carries the single-use link.
     expect(sent.text).toContain("#code=");

@@ -1,10 +1,13 @@
 /**
  * Auth outbound mail. Templates for invites/notifies live in `@uploads/email`;
  * this module only sends (and owns the magic-link and password templates). Sender is always
- * noreply@uploads.sh (must stay in wrangler send_email allowed addresses).
+ * EMAIL_FROM, noreply@send.uploads.sh (must stay in wrangler send_email allowed addresses).
  */
 
 import {
+  EMAIL_FROM,
+  EMAIL_REPLY_TO,
+  type RenderedEmail,
   renderMagicLinkEmail,
   renderMemberJoinAdminNoticeEmail,
   renderMemberJoinedEmail,
@@ -14,17 +17,15 @@ import {
   renderUsageAlertEmail,
   renderWebhookDlqAlertEmail,
   renderWelcomeEmail,
-  type RenderedEmail,
   type UsageAlertEvent,
   type WorkspaceStorageMode,
 } from "@uploads/email";
-
-const FROM = { name: "uploads.sh", email: "noreply@uploads.sh" } as const;
 
 export type EmailBinding = {
   send: (message: {
     to: string;
     from: { name: string; email: string };
+    replyTo?: string;
     subject: string;
     text?: string;
     html?: string;
@@ -153,7 +154,14 @@ export async function sendAuthEmail(env: SendAuthEmailEnv, args: SendAuthEmailAr
   }
 
   try {
-    await env.EMAIL.send({ to: args.to, from: FROM, subject, text, html });
+    await env.EMAIL.send({
+      to: args.to,
+      from: EMAIL_FROM,
+      replyTo: EMAIL_REPLY_TO,
+      subject,
+      text,
+      html,
+    });
     console.log(`[auth email] sent "${subject}" to ${args.to}${magicLink}`);
   } catch (err) {
     console.error(
