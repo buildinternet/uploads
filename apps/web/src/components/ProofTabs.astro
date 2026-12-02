@@ -1,0 +1,534 @@
+---
+/*
+ * The homepage's "kinds of proof" tabs. Each tab is a pull request timeline
+ * (a commit, then the uploads-sh bot comment) laid out like the comment the
+ * GitHub App really posts: a heading from screen and path, a Before | After
+ * table or a grid of states, the View on uploads.sh button, and the footer.
+ * Recordings show the poster with a play button, as on GitHub, which strips
+ * <video>. Pinned to GitHub's dark palette in both site appearances.
+ */
+import GhComment from "./github/GhComment.astro";
+
+const pair = [
+  { state: "Before", file: "before", caption: "A simple album list" },
+  { state: "After", file: "after", caption: "Album artwork, filters, and a now-playing view" },
+];
+const recording = [
+  { state: "Before", file: "before", caption: "▶ Play video · 0:09" },
+  { state: "After", file: "after", caption: "▶ Play video · 0:11 · Panel slides up from the row" },
+];
+const states = ["empty", "loading", "error"] as const;
+const tabs = [
+  {
+    id: "pair",
+    label: "Before and after",
+    commit: "Add album artwork and a now-playing view to the library",
+    sha: "a41c9e2",
+    screen: "Library",
+  },
+  {
+    id: "states",
+    label: "Every state",
+    commit: "Handle empty, loading, and error states in the library",
+    sha: "3f8c21d",
+    screen: "Library",
+  },
+  {
+    id: "recording",
+    label: "Screen recordings",
+    commit: "Open the now-playing panel from the album row",
+    sha: "c93e5a1",
+    screen: "Now playing",
+  },
+];
+---
+
+<proof-tabs>
+  <div class="tabs" hidden>
+    {
+      tabs.map((tab, index) => (
+        <button type="button" id={`proof-tab-${tab.id}`} data-index={index}>
+          {tab.label}
+        </button>
+      ))
+    }
+  </div>
+  <div class="panels">
+    {
+      tabs.map((tab) => (
+        <section class="panel" id={`proof-panel-${tab.id}`} aria-label={tab.label}>
+          <div class="timeline">
+            <div class="commit">
+              <svg class="node" viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M11.93 8.5a4.002 4.002 0 0 1-7.86 0H.75a.75.75 0 0 1 0-1.5h3.32a4.002 4.002 0 0 1 7.86 0h3.32a.75.75 0 0 1 0 1.5Zm-1.43-.75a2.5 2.5 0 1 0-5 0 2.5 2.5 0 0 0 5 0Z" />
+              </svg>
+              <span class="author" aria-hidden="true" />
+              <span class="message">{tab.commit}</span>
+              <span class="age">· 2m ago</span>
+              <code class="sha">{tab.sha}</code>
+            </div>
+            <GhComment edited>
+              <h3>
+                {tab.screen} · <code>/library</code>
+              </h3>
+              {tab.id === "pair" && (
+                <table>
+                  <tr>
+                    <th>Before</th>
+                    <th>After</th>
+                  </tr>
+                  <tr>
+                    {pair.map((shot) => (
+                      <td>
+                        <img
+                          src={`/preview/workflow-${shot.file}.jpg`}
+                          width="960"
+                          height="600"
+                          loading="lazy"
+                          alt={`${shot.state}: ${shot.caption}`}
+                        />
+                        {shot.caption}
+                      </td>
+                    ))}
+                  </tr>
+                </table>
+              )}
+              {tab.id === "states" && (
+                <table class="grid">
+                  <tr>
+                    {states.map((state) => (
+                      <td>
+                        <div
+                          class={`phone ${state}`}
+                          role="img"
+                          aria-label={`The library on a phone, ${state} state`}
+                        >
+                          <span class="bar" />
+                          {state === "loading" ? (
+                            Array.from({ length: 5 }, () => (
+                              <span class="row">
+                                <span class="art" />
+                                <span class="text" />
+                              </span>
+                            ))
+                          ) : (
+                            <span class="note">
+                              <b>
+                                {state === "empty" ? "No albums yet" : "Couldn’t load your library"}
+                              </b>
+                              <span>
+                                {state === "empty"
+                                  ? "Saved albums show up here."
+                                  : "Check your connection."}
+                              </span>
+                              <span class="action">{state === "empty" ? "Browse" : "Retry"}</span>
+                            </span>
+                          )}
+                        </div>
+                        <code>{state}</code>
+                      </td>
+                    ))}
+                  </tr>
+                </table>
+              )}
+              {tab.id === "recording" && (
+                <table>
+                  <tr>
+                    <th>Before</th>
+                    <th>After</th>
+                  </tr>
+                  <tr>
+                    {recording.map((shot) => (
+                      <td>
+                        <span class="poster">
+                          <img
+                            src={`/preview/workflow-${shot.file}.jpg`}
+                            width="960"
+                            height="600"
+                            loading="lazy"
+                            alt={`${shot.state}: video poster`}
+                          />
+                        </span>
+                        {shot.caption}
+                      </td>
+                    ))}
+                  </tr>
+                </table>
+              )}
+              <img
+                class="gh-view"
+                src="/brand/comment/view-on-uploads.svg"
+                height="36"
+                loading="lazy"
+                alt="View on uploads.sh"
+              />
+              <sub>
+                <code>uploads put &lt;file&gt; --pr 42</code> · <a href="/docs/github-app">docs</a>
+              </sub>
+            </GhComment>
+          </div>
+        </section>
+      ))
+    }
+  </div>
+  <p class="prerequisite">
+    Automatic posting requires the <a href="/docs/github-app">GitHub App</a> and a linked repository.
+    Or run <code>uploads attach --promote</code>.
+  </p>
+</proof-tabs>
+
+<script>
+  class ProofTabs extends HTMLElement {
+    private dispose?: () => void;
+    connectedCallback() {
+      this.dispose?.();
+      const controller = new AbortController();
+      const { signal } = controller;
+      const list = this.querySelector<HTMLElement>(".tabs")!;
+      const tabs = Array.from(list.querySelectorAll<HTMLButtonElement>("button"));
+      const panels = Array.from(this.querySelectorAll<HTMLElement>(".panel"));
+      const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
+      let selected = 0;
+      let held = motion.matches;
+      let inView = false;
+      let hovered = false;
+      let focused = false;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const schedule = () => {
+        if (timer !== undefined) clearTimeout(timer);
+        timer = undefined;
+        if (!held && inView && !document.hidden && !hovered && !focused)
+          timer = setTimeout(() => select((selected + 1) % panels.length), 8000);
+      };
+      const select = (index: number) => {
+        selected = index;
+        tabs.forEach((tab, i) => {
+          tab.setAttribute("aria-selected", String(i === index));
+          tab.tabIndex = i === index ? 0 : -1;
+          panels[i].hidden = i !== index;
+          panels[i].inert = i !== index;
+        });
+        schedule();
+      };
+      list.setAttribute("role", "tablist");
+      list.setAttribute("aria-label", "Kinds of proof");
+      tabs.forEach((tab, index) => {
+        tab.setAttribute("role", "tab");
+        tab.setAttribute("aria-controls", panels[index].id);
+        panels[index].setAttribute("role", "tabpanel");
+        panels[index].removeAttribute("aria-label");
+        panels[index].setAttribute("aria-labelledby", tab.id);
+        panels[index].tabIndex = 0;
+        tab.addEventListener(
+          "click",
+          () => {
+            held = true;
+            select(index);
+          },
+          { signal },
+        );
+        tab.addEventListener(
+          "keydown",
+          (event) => {
+            let next = index;
+            if (event.key === "ArrowRight") next = (index + 1) % tabs.length;
+            else if (event.key === "ArrowLeft") next = (index - 1 + tabs.length) % tabs.length;
+            else if (event.key === "Home") next = 0;
+            else if (event.key === "End") next = tabs.length - 1;
+            else return;
+            event.preventDefault();
+            held = true;
+            select(next);
+            tabs[next].focus();
+          },
+          { signal },
+        );
+      });
+      const on = (type: string, fn: () => void, target: EventTarget = this) =>
+        target.addEventListener(type, fn, { signal });
+      on("mouseenter", () => ((hovered = true), schedule()));
+      on("mouseleave", () => ((hovered = false), schedule()));
+      on("focusin", () => ((focused = true), schedule()));
+      on("focusout", () => {
+        queueMicrotask(() => {
+          focused = this.contains(document.activeElement);
+          schedule();
+        });
+      });
+      on("visibilitychange", schedule, document);
+      on("change", () => ((held ||= motion.matches), schedule()), motion);
+      const observer = new IntersectionObserver(
+        ([entry]) => {
+          inView = entry.isIntersecting;
+          schedule();
+        },
+        { threshold: 0.25 },
+      );
+      observer.observe(this);
+      this.dataset.enhanced = "true";
+      list.hidden = false;
+      select(selected);
+      this.dispose = () => {
+        if (timer !== undefined) clearTimeout(timer);
+        observer.disconnect();
+        controller.abort();
+      };
+    }
+    disconnectedCallback() {
+      this.dispose?.();
+      this.dispose = undefined;
+    }
+  }
+  if (!customElements.get("proof-tabs")) customElements.define("proof-tabs", ProofTabs);
+</script>
+
+<style>
+  proof-tabs {
+    display: block;
+    margin-top: 34px;
+    --gh-canvas: #0d1117;
+    --gh-head: #151b23;
+    --gh-border: #3d444d;
+    --gh-fg: #f0f6fc;
+    --gh-muted: #9198a1;
+    --gh-font:
+      "Mona Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial,
+      sans-serif;
+    --gh-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+  }
+  * {
+    box-sizing: border-box;
+  }
+  .tabs {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    border: 1px solid var(--gh-border);
+    border-bottom: 0;
+    border-radius: 8px 8px 0 0;
+    overflow: hidden;
+  }
+  .tabs[hidden] {
+    display: none;
+  }
+  .tabs button {
+    cursor: pointer;
+    min-height: 48px;
+    padding: 12px 8px;
+    border: 0;
+    border-right: 1px solid var(--gh-border);
+    background: var(--gh-head);
+    color: var(--gh-muted);
+    font: 500 14px var(--sans);
+  }
+  .tabs button:last-child {
+    border-right: 0;
+  }
+  .tabs button:hover,
+  .tabs button[aria-selected="true"] {
+    color: var(--gh-fg);
+  }
+  .tabs button[aria-selected="true"] {
+    background: var(--gh-canvas);
+    box-shadow: inset 0 -2px var(--accent);
+  }
+  :is(button, a, .panel):focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+  }
+  .panels {
+    border: 1px solid var(--gh-border);
+    border-radius: 8px;
+    background: var(--gh-canvas);
+  }
+  [data-enhanced] .panels {
+    display: grid;
+    border-radius: 0 0 8px 8px;
+  }
+  .panel {
+    padding: clamp(16px, 3vw, 32px);
+    min-width: 0;
+  }
+  .panel + .panel {
+    border-top: 1px solid var(--gh-border);
+  }
+  [data-enhanced] .panel {
+    grid-area: 1 / 1;
+    border-top: 0;
+  }
+  [data-enhanced] .panel[hidden] {
+    display: block;
+    visibility: hidden;
+    pointer-events: none;
+  }
+  .timeline {
+    position: relative;
+    color: var(--gh-fg);
+    font: 14px/1.5 var(--gh-font);
+  }
+  .timeline::before {
+    content: "";
+    position: absolute;
+    left: 15px;
+    top: 0;
+    height: 18px;
+    width: 2px;
+    background: var(--gh-border);
+  }
+  .commit {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0 0 18px 7px;
+    color: var(--gh-muted);
+    font-size: 13px;
+  }
+  .node {
+    flex: none;
+    width: 18px;
+    height: 18px;
+    padding: 1px;
+    fill: var(--gh-muted);
+    background: var(--gh-canvas);
+  }
+  .author {
+    flex: none;
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    background: linear-gradient(135deg, #c27eff, #7a3aad);
+  }
+  .message {
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .age {
+    flex: none;
+    white-space: nowrap;
+  }
+  .sha {
+    margin-left: auto;
+    font: 12px var(--gh-mono);
+  }
+  .grid td {
+    padding: 6px 8px;
+  }
+  .poster {
+    position: relative;
+    display: block;
+  }
+  .poster::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 52px;
+    height: 52px;
+    translate: -50% -50%;
+    border-radius: 50%;
+    background: rgb(0 0 0 / 0.62)
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M9 7v10l8-5z' fill='white'/%3E%3C/svg%3E")
+      center / 30px no-repeat;
+    box-shadow: 0 0 0 2px rgb(255 255 255 / 0.85);
+  }
+  .phone {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    width: 100%;
+    max-width: 150px;
+    aspect-ratio: 9 / 19.5;
+    margin: 4px auto 6px;
+    padding: 22% 10% 0;
+    border: 1px solid var(--gh-border);
+    border-radius: 14px;
+    background: #f2eee4;
+    overflow: hidden;
+    text-align: left;
+  }
+  .bar {
+    height: 9px;
+    width: 55%;
+    border-radius: 3px;
+    background: #24221d;
+  }
+  .row {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+  }
+  .art {
+    width: 28%;
+    aspect-ratio: 1;
+    border-radius: 4px;
+  }
+  .text {
+    flex: 1;
+    height: 6px;
+    border-radius: 3px;
+  }
+  .art,
+  .text {
+    background: linear-gradient(90deg, #e1dccf 20%, #f6f3ec 50%, #e1dccf 80%) 0 0 / 300% 100%;
+    animation: shimmer 1.4s linear infinite;
+  }
+  .note {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 3px;
+    margin: auto 0;
+    color: #6d6a60;
+    font-size: 9px;
+    line-height: 1.3;
+    text-align: center;
+  }
+  .note b {
+    color: #24221d;
+    font-weight: 600;
+  }
+  .action {
+    margin-top: 6px;
+    padding: 3px 9px;
+    border-radius: 9px;
+    background: #24221d;
+    color: #f2eee4;
+  }
+  @keyframes shimmer {
+    to {
+      background-position: -150% 0;
+    }
+  }
+  .prerequisite {
+    color: var(--muted);
+    font: 12px/1.7 var(--sans);
+    margin-top: 24px;
+  }
+  .prerequisite a {
+    color: var(--accent);
+    text-underline-offset: 3px;
+  }
+  .prerequisite code {
+    color: var(--code, #d2b5ef);
+    white-space: nowrap;
+    font-size: 11px;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .art,
+    .text {
+      animation: none;
+    }
+  }
+  @media (max-width: 580px) {
+    .tabs button {
+      font-size: 12px;
+      padding: 10px 4px;
+    }
+    .sha,
+    .age {
+      display: none;
+    }
+  }
+</style>

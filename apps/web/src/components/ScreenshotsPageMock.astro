@@ -1,0 +1,224 @@
+---
+/*
+ * The homepage's "Which page was that?" illustration: the workspace
+ * Screenshots page grouping every capture of one path across pull requests,
+ * with the live link a repo gets under it. Follows the real view
+ * (ScreenshotsByPath.tsx): grouped by project and path, a Grouped or Recent
+ * toggle, a path filter and PR state pills. Content is sample data. Pinned to
+ * the homepage's dark palette in both site appearances.
+ */
+const shots = [
+  {
+    src: "/preview/workflow-after.jpg",
+    pr: 489,
+    state: "open",
+    when: "2m ago",
+    caption: "Artwork grid",
+  },
+  {
+    src: "/preview/workflow-before.jpg",
+    pr: 456,
+    state: "merged",
+    when: "Nov 18",
+    caption: "Album list",
+  },
+  {
+    src: "/preview/workflow-before.jpg",
+    pr: 412,
+    state: "merged",
+    when: "Oct 30",
+    caption: "First pass",
+    old: true,
+  },
+];
+---
+
+<div class="shots-mock">
+  <div
+    class="app"
+    role="img"
+    aria-label="The uploads.sh Screenshots page showing three captures of /library from pull requests 489, 456 and 412, each with its caption"
+  >
+    <div class="bar">
+      <b>Screenshots</b><span>you/app</span>
+      <div class="seg" aria-hidden="true"><span class="on">Grouped</span><span>Recent</span></div>
+    </div>
+    <div class="filter"><span class="input">/library</span></div>
+    <div class="group">
+      <div class="gh"><code>/library</code><span>3 screenshots · updated 2m ago</span></div>
+      <div class="strip">
+        {
+          shots.map((shot) => (
+            <div class="tile">
+              <img
+                src={shot.src}
+                width="640"
+                height="400"
+                loading="lazy"
+                alt=""
+                class:list={{ old: shot.old }}
+              />
+              <div class="meta">
+                <span class:list={["pill", shot.state]}>#{shot.pr}</span>
+                {shot.when}
+                <span class="cap">{shot.caption}</span>
+              </div>
+            </div>
+          ))
+        }
+      </div>
+    </div>
+  </div>
+  <div class="live">
+    <span>Live link</span><code>uploads.sh/c/feed_8k2qv7</code>
+  </div>
+</div>
+
+<style>
+  .shots-mock {
+    --m-bg: #0f0f11;
+    --m-panel: #121214;
+    --m-line: #2a2a2f;
+    --m-fg: #ececea;
+    --m-body: #b3b3ad;
+    --m-muted: #8a8a83;
+    min-width: 0;
+    color: var(--m-body);
+    font-size: 13px;
+  }
+  .app {
+    border: 1px solid var(--m-line);
+    border-radius: 8px;
+    background: var(--m-bg);
+    overflow: hidden;
+  }
+  .bar {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--m-line);
+    color: var(--m-muted);
+  }
+  .bar b {
+    color: var(--m-fg);
+    font-weight: 500;
+  }
+  .seg {
+    display: flex;
+    margin-left: auto;
+    border: 1px solid var(--m-line);
+    border-radius: 6px;
+    overflow: hidden;
+    font-size: 12px;
+  }
+  .seg span {
+    padding: 3px 9px;
+  }
+  .seg .on {
+    background: #1d1d21;
+    color: var(--m-fg);
+  }
+  .filter {
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--m-line);
+  }
+  .input {
+    display: block;
+    border: 1px solid var(--m-line);
+    border-radius: 6px;
+    padding: 5px 10px;
+    background: #0a0a0b;
+    color: var(--m-fg);
+    font: 12px var(--mono);
+  }
+  .group {
+    padding: 14px;
+  }
+  .gh {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: baseline;
+    margin-bottom: 10px;
+  }
+  .gh code {
+    color: var(--m-fg);
+    font: 12px var(--mono);
+  }
+  .gh span {
+    color: var(--m-muted);
+    font-size: 12px;
+  }
+  .strip {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .tile img {
+    display: block;
+    width: 100%;
+    height: auto;
+    aspect-ratio: 16 / 10;
+    object-fit: cover;
+    object-position: top left;
+    border: 1px solid var(--m-line);
+    border-radius: 4px;
+  }
+  .tile img.old {
+    filter: grayscale(0.6) brightness(0.9);
+  }
+  .meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    align-items: center;
+    margin-top: 6px;
+    color: var(--m-muted);
+    font-size: 11.5px;
+  }
+  .pill {
+    border: 1px solid;
+    border-radius: 999px;
+    padding: 0 7px;
+    font-size: 11px;
+    line-height: 18px;
+  }
+  .open {
+    color: #56d364;
+    border-color: #2386364d;
+  }
+  .merged {
+    color: #c7a3ff;
+    border-color: #6e40c980;
+  }
+  .cap {
+    flex-basis: 100%;
+    color: var(--m-body);
+    font-size: 12px;
+  }
+  .live {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    align-items: center;
+    margin-top: 12px;
+    padding: 11px 14px;
+    border: 1px solid var(--m-line);
+    border-radius: 8px;
+    background: var(--m-panel);
+  }
+  .live code {
+    color: var(--m-fg);
+    font: 12.5px var(--mono);
+  }
+  @media (max-width: 520px) {
+    .strip {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .tile:nth-child(3),
+    .seg {
+      display: none;
+    }
+  }
+</style>

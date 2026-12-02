@@ -6,7 +6,9 @@ import BaseHead from "../components/BaseHead.astro";
 import Footer from "../components/Footer.astro";
 import GitHubMark from "../components/GitHubMark.astro";
 import SiteHeader from "../components/SiteHeader.astro";
-import WorkflowDemo from "../components/WorkflowDemo.astro";
+import ProofTabs from "../components/ProofTabs.astro";
+import ScreenshotsPageMock from "../components/ScreenshotsPageMock.astro";
+import ChecksBox from "../components/ChecksBox.astro";
 import { SAME_ORIGIN_AUTH_BASE } from "../lib/auth-client";
 import { AGENT_MARKS } from "../lib/brand-icons";
 import { GITHUB_APP_URL } from "../lib/github-app";
@@ -395,111 +397,15 @@ Source (and where to look if something breaks): https://github.com/buildinternet
         font-size: 14px;
         max-width: 520px;
       }
-      /* GitHub checks illustration — pinned to the same dark palette as the
-         terminal illustration in both appearances. */
-      .checks-screen {
-        background: #19151f;
-        border: 1px solid #342c40;
-        border-radius: 7px;
-        overflow: hidden;
-        color: #f3eee7;
-        font-size: 13px;
-        min-width: 0;
-      }
-      .checks-top,
-      .check-row {
-        display: flex;
-        gap: 10px;
-        align-items: center;
-        padding: 11px 16px;
-        border-bottom: 1px solid #342c40;
-      }
-      .checks-top {
-        padding: 14px 16px;
-      }
-      .checks-top strong {
-        display: block;
-        font-weight: 600;
-        font-size: 14px;
-      }
-      .checks-top span,
-      .check-name {
-        color: #9a92a6;
-      }
-      .check-name {
-        flex: 1;
-        min-width: 0;
-        white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
-      }
-      .check-name b {
-        color: #f3eee7;
-        font-weight: 600;
-        margin-right: 0.5ch;
-      }
-      .checks-screen .mark {
-        flex: none;
-        width: 16px;
-        height: 16px;
-        border-radius: 50%;
-        display: grid;
-        place-items: center;
-        font-size: 10px;
-        font-weight: 700;
-        color: #19151f;
-      }
-      .checks-screen .mark.ok {
-        background: #a8d7ae;
-      }
-      .checks-screen .mark.bad {
-        background: #e9a0b0;
-      }
-      .required {
-        flex: none;
-        font-size: 11px;
-        color: #9a92a6;
-        border: 1px solid #342c40;
-        border-radius: 999px;
-        padding: 1px 8px;
-      }
-      .check-list {
-        list-style: none;
-        margin: 0;
-        padding: 12px 16px 14px 42px;
-        display: grid;
-        gap: 5px;
-        color: #b7b2bd;
-      }
-      .check-list li {
-        display: flex;
-        gap: 8px;
-        align-items: center;
-      }
-      .check-list li::before {
-        content: "";
-        width: 12px;
-        height: 12px;
-        border: 1px solid #5a4f6a;
-        border-radius: 3px;
-        flex: none;
-      }
-      .check-list li.done::before {
-        content: "✓";
-        background: #a8d7ae;
-        border-color: #a8d7ae;
-        color: #19151f;
-        font-size: 9px;
-        font-weight: 700;
-        display: grid;
-        place-items: center;
-      }
       .find-block {
         display: grid;
-        grid-template-columns: 0.8fr 1.2fr;
-        gap: 60px;
+        grid-template-columns: 1fr 1fr;
+        gap: 48px;
         align-items: center;
         margin-bottom: 65px;
+      }
+      .find-block .sect-lede {
+        margin-bottom: 22px;
       }
       .example-screen {
         padding: 22px;
@@ -903,10 +809,10 @@ Source (and where to look if something breaks): https://github.com/buildinternet
           Your agent does the work. Uploads brings the proof.
         </h2>
         <p class="sect-lede">
-          Capture as you build. Upload each milestone. Give your reviewer the before and after,
-          right where the review happens.
+          Your agent captures as it builds. Every pull request gets one comment with the before and
+          after, every state, and the recordings, updated in place as new uploads land.
         </p>
-        <WorkflowDemo />
+        <ProofTabs />
       </section>
       <section class="ci" aria-labelledby="ci-heading">
         <div class="ci-block">
@@ -924,38 +830,7 @@ Source (and where to look if something breaks): https://github.com/buildinternet
               <a href="/docs/require-screenshots">Require screenshots on pull requests</a>
             </p>
           </div>
-          <div
-            class="checks-screen"
-            role="img"
-            aria-label="A pull request's checks: build and test pass, and the required Check for visuals check fails because a mobile capture is missing"
-          >
-            <div class="checks-top">
-              <span class="mark bad" aria-hidden="true">✕</span>
-              <div>
-                <strong>Some checks were not successful</strong>
-                <span>1 failing, 2 successful checks</span>
-              </div>
-            </div>
-            <div class="check-row">
-              <span class="mark ok" aria-hidden="true">✓</span>
-              <span class="check-name"><b>build</b> Successful in 2m</span>
-            </div>
-            <div class="check-row">
-              <span class="mark ok" aria-hidden="true">✓</span>
-              <span class="check-name"><b>test</b> Successful in 4m</span>
-            </div>
-            <div class="check-row">
-              <span class="mark bad" aria-hidden="true">✕</span>
-              <span class="check-name"><b>Check for visuals</b> Missing: mobile</span>
-              <span class="required">Required</span>
-            </div>
-            <ul class="check-list">
-              <li class="done">Uploads attached</li>
-              <li class="done">Before and after</li>
-              <li class="done">Desktop capture</li>
-              <li>Mobile capture</li>
-            </ul>
-          </div>
+          <ChecksBox />
         </div>
       </section>
       <section class="features" aria-label="Features">
@@ -964,32 +839,38 @@ Source (and where to look if something breaks): https://github.com/buildinternet
             <p class="eyebrow">Useful beyond the upload</p>
             <h2 class="sect-head">“Which page was that?”</h2>
             <p class="sect-lede">
-              Attach a path (or anything else) with{" "}
-              <code>--meta</code>, then <code>uploads find</code> brings it back.
+              Tag a capture with its page and a caption. Then find it by page: every screenshot of
+              <code>/library</code>, across every pull request, from the CLI or on uploads.sh.
             </p>
+            <div class="example-screen">
+              <p class="line out"># tag it on the way up</p>
+              <p class="line">
+                <span class="prompt">$</span>
+                <span class="cmd"
+                  >uploads put ./library.png --meta path=/library --meta caption="Artwork grid"</span
+                >
+              </p>
+              <div class="gap"></div>
+              <p class="line out"># find it later: every PR that touched the page</p>
+              <p class="line">
+                <span class="prompt">$</span>
+                <span class="cmd">uploads find path=/library</span>
+              </p>
+              <p class="line out">
+                <span class="v">gh/you/app/pull/489/library.webp</span>&#32;&#32;path=/library
+              </p>
+              <p class="line out">
+                <span class="v">gh/you/app/pull/456/library.webp</span>&#32;&#32;path=/library
+              </p>
+              <div class="gap"></div>
+              <p class="line out"># share the repo's screenshots as one live link</p>
+              <p class="line">
+                <span class="prompt">$</span>
+                <span class="cmd">uploads feed create --repo you/app</span>
+              </p>
+            </div>
           </div>
-          <div class="example-screen">
-            <p class="line out"># tag it on the way up (source URL, app, etc)</p>
-            <p class="line">
-              <span class="prompt">$</span>
-              <span class="cmd">uploads put ./settings.png --meta path=/account/settings</span>
-            </p>
-            <div class="gap"></div>
-            <p class="line out">
-              # find it again later ("Do we have any recent screenshots of settings?")
-            </p>
-            <p class="line">
-              <span class="prompt">$</span>
-              <span class="cmd">uploads find path=/settings</span>
-            </p>
-            <p class="line out">
-              <span class="v">gh/you/app/pull/123/settings.webp</span
-              >&#32;&#32;path=/account/settings
-            </p>
-            <p class="line out">
-              <span class="v">gh/you/app/pull/456/redesign.webp</span>&#32;&#32;path=/settings
-            </p>
-          </div>
+          <ScreenshotsPageMock />
         </div>
         <h2 class="sect-head later">More than screenshots.</h2>
         <div class="grid">
