@@ -7,6 +7,7 @@ import Footer from "../components/Footer.astro";
 import GitHubMark from "../components/GitHubMark.astro";
 import SiteHeader from "../components/SiteHeader.astro";
 import ProofTabs from "../components/ProofTabs.astro";
+import ScreenshotsPageMock from "../components/ScreenshotsPageMock.astro";
 import ChecksBox from "../components/ChecksBox.astro";
 import { SAME_ORIGIN_AUTH_BASE } from "../lib/auth-client";
 import { AGENT_MARKS } from "../lib/brand-icons";
@@ -398,10 +399,13 @@ Source (and where to look if something breaks): https://github.com/buildinternet
       }
       .find-block {
         display: grid;
-        grid-template-columns: 0.8fr 1.2fr;
-        gap: 60px;
+        grid-template-columns: 1fr 1fr;
+        gap: 48px;
         align-items: center;
         margin-bottom: 65px;
+      }
+      .find-block .sect-lede {
+        margin-bottom: 22px;
       }
       .example-screen {
         padding: 22px;
@@ -835,32 +839,38 @@ Source (and where to look if something breaks): https://github.com/buildinternet
             <p class="eyebrow">Useful beyond the upload</p>
             <h2 class="sect-head">“Which page was that?”</h2>
             <p class="sect-lede">
-              Attach a path (or anything else) with{" "}
-              <code>--meta</code>, then <code>uploads find</code> brings it back.
+              Tag a capture with its page and a caption. Then find it by page: every screenshot of
+              <code>/library</code>, across every pull request, from the CLI or on uploads.sh.
             </p>
+            <div class="example-screen">
+              <p class="line out"># tag it on the way up</p>
+              <p class="line">
+                <span class="prompt">$</span>
+                <span class="cmd"
+                  >uploads put ./library.png --meta path=/library --meta caption="Artwork grid"</span
+                >
+              </p>
+              <div class="gap"></div>
+              <p class="line out"># find it later: every PR that touched the page</p>
+              <p class="line">
+                <span class="prompt">$</span>
+                <span class="cmd">uploads find path=/library</span>
+              </p>
+              <p class="line out">
+                <span class="v">gh/you/app/pull/489/library.webp</span>&#32;&#32;path=/library
+              </p>
+              <p class="line out">
+                <span class="v">gh/you/app/pull/456/library.webp</span>&#32;&#32;path=/library
+              </p>
+              <div class="gap"></div>
+              <p class="line out"># share the repo's screenshots as one live link</p>
+              <p class="line">
+                <span class="prompt">$</span>
+                <span class="cmd">uploads feed create --repo you/app</span>
+              </p>
+            </div>
           </div>
-          <div class="example-screen">
-            <p class="line out"># tag it on the way up (source URL, app, etc)</p>
-            <p class="line">
-              <span class="prompt">$</span>
-              <span class="cmd">uploads put ./settings.png --meta path=/account/settings</span>
-            </p>
-            <div class="gap"></div>
-            <p class="line out">
-              # find it again later ("Do we have any recent screenshots of settings?")
-            </p>
-            <p class="line">
-              <span class="prompt">$</span>
-              <span class="cmd">uploads find path=/settings</span>
-            </p>
-            <p class="line out">
-              <span class="v">gh/you/app/pull/123/settings.webp</span
-              >&#32;&#32;path=/account/settings
-            </p>
-            <p class="line out">
-              <span class="v">gh/you/app/pull/456/redesign.webp</span>&#32;&#32;path=/settings
-            </p>
-          </div>
+          <ScreenshotsPageMock />
         </div>
         <h2 class="sect-head later">More than screenshots.</h2>
         <div class="grid">
