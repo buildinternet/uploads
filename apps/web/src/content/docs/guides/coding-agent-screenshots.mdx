@@ -1,24 +1,27 @@
 ---
 title: Get your coding agent to attach screenshots to its pull requests
-description: Set up Claude Code, Codex, Grok, Cursor, or OpenCode to capture screenshots of UI changes and attach them to the pull requests it opens, with the uploads CLI, agent skills, and a pre-PR reminder.
+description: Set up Claude Code, Codex, Cursor, OpenCode, or Grok to capture screenshots of UI changes and attach them to the pull requests it opens, with the uploads MCP server. Add the CLI for page capture and a pre-PR reminder.
 heading: Get your coding agent to attach screenshots to its PRs
-tagline: Claude Code, Codex, Grok, Cursor, or OpenCode. Same workflow, one setup step apart.
+tagline: Claude Code, Codex, Cursor, OpenCode, or Grok. Same workflow, one setup step apart.
 navLabel: Coding agents
 navOrder: 3
 toc:
   - { id: how, label: How it works }
-  - { id: install, label: Install }
+  - { id: install, label: Connect the MCP server }
   - { id: instructions, label: Tell the agent when to capture }
+  - { id: cli, label: Add the CLI }
   - { id: capture, label: Capture a page }
 faq:
   - q: Can Claude Code attach screenshots to a GitHub pull request?
-    a: Yes. Install the uploads plugin or run uploads install, and sign in once. Claude Code stages screenshots with uploads put as it works, and they're posted to the pull request's attachments comment when it opens.
+    a: Yes. Add the uploads MCP server to Claude Code and sign in once. Claude Code stages screenshots on the branch as it works, and they're posted to the pull request's attachments comment when it opens. The same setup works in Claude Code on the web.
   - q: Can Codex attach screenshots to a pull request?
-    a: Yes. uploads install adds the agent skills and the MCP server to Codex. Codex can also load the uploads plugin, which adds a reminder before it opens a PR.
-  - q: Does this work with Grok, Cursor, and OpenCode?
-    a: Yes. uploads install sets up Grok and adds the pre-PR reminder for Grok and Cursor. Cursor and OpenCode connect to the hosted MCP server in their own MCP settings.
+    a: Yes. Add the uploads MCP server to Codex. Codex can also load the uploads plugin, which adds a reminder before it opens a PR.
+  - q: Does this work with Cursor, OpenCode, and Grok?
+    a: Yes. Cursor and OpenCode connect to the hosted MCP server in their own MCP settings. With the CLI installed, uploads install sets up Grok and adds the pre-PR reminder for Grok and Cursor.
+  - q: Do I need to install the uploads CLI?
+    a: No. The MCP server is enough for an agent to upload and attach screenshots. The CLI adds page capture, git defaults, and a reminder before the agent opens a PR.
   - q: What if the agent runs in the cloud with no local shell?
-    a: Use the hosted MCP server instead of the CLI. See the guide for cloud agents.
+    a: The same MCP server works there. See the guide for cloud agents.
 ---
 
 import TabItem from "../../../components/docs/TabItem.astro";
@@ -28,64 +31,42 @@ import Tabs from "../../../components/docs/Tabs.astro";
 
 ## How it works <a class="anchor" data-pagefind-ignore href="#how" aria-label="Link to this section">#</a>
 
-A coding agent can open a pull request, but it can't drag a screenshot into GitHub. With the uploads
-CLI and its agent skills, the agent:
+A coding agent can open a pull request, but it can't drag a screenshot into GitHub. With the
+uploads MCP server, the agent:
 
-- Captures or saves a screenshot after each visual change.
+- Uploads a screenshot after each visual change.
 - Stages it on the branch before the PR exists.
 - Posts everything to one attachments comment when the PR opens.
 
-The workflow is the same for every agent. Only the install step differs.
+The workflow is the same for every agent, on your machine or in the cloud. Only the command that
+adds the server differs.
 
 </section>
 
 <section id="install">
 
-## Install <a class="anchor" data-pagefind-ignore href="#install" aria-label="Link to this section">#</a>
+## Connect the MCP server <a class="anchor" data-pagefind-ignore href="#install" aria-label="Link to this section">#</a>
 
-Install the CLI, sign in once, and add the skills and MCP server to every agent on your machine:
-
-```bash
-npm install -g @buildinternet/uploads && uploads login
-```
-
-```bash
-uploads install
-```
-
-Then finish setup for your agent:
+Add the server to your agent:
 
 <Tabs syncKey="agent-runtime">
   <TabItem label="Claude Code">
 
-Install the plugin, plus its `uploads-mod` add-on for the reminder that runs before the agent
-opens a PR:
-
-```text
-/plugin marketplace add buildinternet/uploads
-```
-
-```text
-/plugin install uploads@uploads
-/plugin install uploads-mod@uploads
+```bash
+claude mcp add --transport http uploads https://agents.uploads.sh/mcp
 ```
 
   </TabItem>
   <TabItem label="Codex">
 
-Enable the uploads plugin for the reminder, then open `/hooks` once and trust the hook if Codex
-asks.
-
-  </TabItem>
-  <TabItem label="Grok">
-
-Nothing else. `uploads install` added the MCP server and the reminder.
+```bash
+codex mcp add uploads --url https://agents.uploads.sh/mcp
+```
 
   </TabItem>
   <TabItem label="Cursor">
 
-`uploads install` added the reminder. Add the MCP server in Cursor's MCP settings, or in
-`.cursor/mcp.json`:
+Add it in Cursor's MCP settings, or in `.cursor/mcp.json`:
 
 ```json title=".cursor/mcp.json" frame="code"
 {
@@ -102,18 +83,29 @@ automatically.
   </TabItem>
   <TabItem label="OpenCode">
 
-Register the MCP server:
-
 ```bash
 opencode mcp add uploads --url https://agents.uploads.sh/mcp
 ```
 
   </TabItem>
+  <TabItem label="Other clients">
+
+Add a remote (Streamable HTTP) server with this URL:
+
+```text
+https://agents.uploads.sh/mcp
+```
+
+  </TabItem>
 </Tabs>
 
+The client opens a browser to sign in on first use. Then install the
+[uploads GitHub App](/docs/github-app) on the repository, so staged screenshots are posted when the
+PR opens.
+
 <div class="pointer">
-  More detail on skills, the MCP server, and the reminder:
-  <a href="/docs/agents">Set up your agent <span class="go">→</span></a>
+  How the agent uploads, step by step:
+  <a href="/guides/mcp-upload-screenshots-github">MCP uploads <span class="go">→</span></a>
 </div>
 
 </section>
@@ -128,17 +120,41 @@ your agent reads.
 ```md title="AGENTS.md" frame="code"
 ## Screenshots
 When a change is visible (UI, layout, styling), capture it as you go.
-Don't wait for the PR. After each meaningful visual change:
+Don't wait for the PR. After each meaningful visual change, upload the
+screenshot with the uploads MCP server: call `sign_upload_url` with the
+file name, `repo`, `branch`, and `state: "after"`, then run the curl
+line it returns. With no shell, call `put` instead.
 
-  uploads put ./shot.png --meta path=/route --state after
-
-On a branch, that stages the file for the PR. After opening the PR, run
-`uploads attach --promote` to post everything staged. It's safe to run
-even if the GitHub App already posted them.
+That stages the file for the PR. After opening the PR, call `promote`
+with the branch and the PR number. It's safe to call even if the GitHub
+App already posted them.
 ```
 
-With the [GitHub App](/docs/github-app) installed, staged files are posted when the PR opens, with
-no extra command.
+<div class="pointer">
+  Agent uses the CLI instead? The CLI version of this block is in
+  <a href="/docs/agents#instructions-file">Set up your agent <span class="go">→</span></a>
+</div>
+
+</section>
+
+<section id="cli">
+
+## Add the CLI <a class="anchor" data-pagefind-ignore href="#cli" aria-label="Link to this section">#</a>
+
+The CLI is optional. On your own machine it adds page capture, git defaults, and a reminder that
+runs before the agent opens a PR. Install it, sign in once, and set up every agent it finds:
+
+```bash
+npm install -g @buildinternet/uploads && uploads login
+```
+
+```bash
+uploads install
+```
+
+That adds the agent skills and the MCP server, including for Grok, and the reminder for Grok and
+Cursor. In Claude Code and Codex the reminder comes with the plugin. See
+[Claude Code & Codex plugins](/docs/agents#plugin).
 
 </section>
 
@@ -146,8 +162,8 @@ no extra command.
 
 ## Capture a page <a class="anchor" data-pagefind-ignore href="#capture" aria-label="Link to this section">#</a>
 
-When the agent can reach the page, `uploads screenshot` renders it and hosts the image in one step,
-so there's no file to hand off:
+With the CLI installed, `uploads screenshot` renders a page the agent can reach and hosts the image
+in one step, so there's no file to hand off:
 
 ```bash
 uploads screenshot http://localhost:3000 --pr 123
