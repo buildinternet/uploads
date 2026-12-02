@@ -1,6 +1,6 @@
 ---
 title: Set up your agent
-description: Install the uploads agent skills and MCP server so your coding agent can attach screenshots to GitHub on its own.
+description: Connect the uploads MCP server so your coding agent can attach screenshots to GitHub on its own, on your machine or in the cloud. Add the CLI for page capture and a pre-PR reminder.
 heading: Set up your agent
 tagline: Teach a coding agent to upload and attach media on its own.
 navLabel: Set up your agent
@@ -8,7 +8,8 @@ navSlug: agents
 navOrder: 1
 navGroup: start
 toc:
-  - { id: install, label: Install }
+  - { id: install, label: Connect the MCP server }
+  - { id: cli, label: Add the CLI }
   - { id: plugin, label: Claude Code & Codex plugins }
   - { id: instructions-file, label: Instructions file }
   - { id: pre-pr-reminder, label: Pre-PR reminder }
@@ -22,34 +23,10 @@ import Tabs from "../../../components/docs/Tabs.astro";
 
 <section class="lead" id="install">
 
-## Install <a class="anchor" data-pagefind-ignore href="#install" aria-label="Link to this section">#</a>
+## Connect the MCP server <a class="anchor" data-pagefind-ignore href="#install" aria-label="Link to this section">#</a>
 
-`uploads install` finds your agent runtime and adds the agent skills and the hosted MCP server:
-
-```bash
-uploads install
-```
-
-It lists what it will set up and asks first, installs the skills only for the agents it finds, and prints where they went.
-
-<div class="pointer">
-  Using Claude Code or Codex? [Install the plugin](#plugin) instead.
-</div>
-
-<div class="pointer">
-  Using claude.ai or Cowork? Add uploads from the
-  [Claude directory](https://claude.ai/directory/uploads) instead.
-</div>
-
-### Or set up by hand
-
-Add the skills:
-
-```bash
-npx skills add buildinternet/uploads
-```
-
-Then register the MCP server with your runtime:
+Start with the hosted MCP server. It gives the agent upload tools with nothing to install, and it
+works the same for an agent on your machine and one in a cloud sandbox. Add it to your runtime:
 
 <Tabs syncKey="agent-runtime">
   <TabItem label="Claude Code">
@@ -86,7 +63,54 @@ opencode mcp add uploads --url https://agents.uploads.sh/mcp
 ```
 
   </TabItem>
+  <TabItem label="Other clients">
+
+Add a remote (Streamable HTTP) server with this URL:
+
+```text
+https://agents.uploads.sh/mcp
+```
+
+  </TabItem>
 </Tabs>
+
+The client opens a browser to sign in on first use. A client that supports MCP skills also loads
+the agent skills from the server. For tools, auth, and the upload flow, see the
+[MCP server reference](/docs/mcp).
+
+<div class="pointer">
+  Using claude.ai or Cowork? Add uploads from the
+  [Claude directory](https://claude.ai/directory/uploads) instead.
+</div>
+
+<div class="pointer">
+  Using Claude Code or Codex? [The plugin](#plugin) bundles the server and the skills.
+</div>
+
+</section>
+
+<section id="cli">
+
+## Add the CLI <a class="anchor" data-pagefind-ignore href="#cli" aria-label="Link to this section">#</a>
+
+The CLI is optional for an agent that has the MCP server. Install it on your own machine for what
+the server can't do:
+
+- [Capture a page](/docs/capture) and host the screenshot in one step.
+- Fill in the repo and branch from git.
+- Run the [pre-PR reminder](#pre-pr-reminder) and the [Claude Code mods](#mods).
+
+```bash
+npm install -g @buildinternet/uploads && uploads login
+```
+
+Then `uploads install` finds your agent runtimes and adds the skills and the MCP server to each.
+It lists what it will set up and asks first.
+
+<div class="pointer">
+  No CLI, and a client without MCP skills? Add the skills by hand with
+  `npx skills add buildinternet/uploads`.
+</div>
 
 </section>
 
@@ -121,6 +145,27 @@ The reminder hook calls the `uploads` CLI, so install it and run `uploads login`
 Add a block like this to your project's instructions file: `AGENTS.md`, `CLAUDE.md`,
 `.cursor/rules`, or whatever your runtime reads.
 
+<Tabs syncKey="upload-method">
+  <TabItem label="MCP server">
+
+```md title="AGENTS.md" frame="code"
+## Screenshots
+When a change is visible (UI, layout, styling), capture it as you go.
+Don't wait for the PR. After each meaningful visual change, upload the
+screenshot with the uploads MCP server: call `sign_upload_url` with the
+file name, `repo`, `branch`, and `state: "after"`, then run the curl
+line it returns. With no shell, call `put` instead.
+
+Add `caption` when a shot needs a word of explanation.
+
+That stages the file for the PR. After opening the PR, call `promote`
+with the branch and the PR number. It's safe to call even if the GitHub
+App already posted them.
+```
+
+  </TabItem>
+  <TabItem label="CLI">
+
 ```md title="AGENTS.md" frame="code"
 ## Screenshots
 When a change is visible (UI, layout, styling), capture it as you go.
@@ -138,6 +183,9 @@ On a branch, that stages the file for the PR. After opening the PR, run
 `uploads attach --promote` to post everything staged. It's safe to run
 even if the GitHub App already posted them.
 ```
+
+  </TabItem>
+</Tabs>
 
 For how staging works, see [Stage before a PR exists](/docs/attach-pull-request-images#staging).
 
@@ -184,16 +232,16 @@ Codex, and hosted MCP setups skip them.
 
 ## Skill vs. MCP <a class="anchor" data-pagefind-ignore href="#skill-vs-mcp" aria-label="Link to this section">#</a>
 
-The **skills** teach the agent when to capture and which `uploads` command to run. They need the
-CLI. The hosted MCP server also serves them as `skill://` resources, so a client that supports MCP
+The **skills** teach the agent when to capture, and how to upload with the MCP tools or the CLI.
+The hosted MCP server also serves them as `skill://` resources, so a client that supports MCP
 skills picks them up without installing anything.
 
 The **MCP server** gives the agent upload tools directly. There are two:
 
 | Server                                  | Use it when                     | Differences                                                                                                  |
 | --------------------------------------- | ------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| Local, `uploads mcp`                    | The agent runs on your machine  | Same tools as the CLI, including `attach`.                                                                   |
-| Hosted, `https://agents.uploads.sh/mcp` | The agent has no local checkout | No `attach` and no git defaults. Pass `repo` and `branch` to `put`, then call `promote` once the PR exists. `list_activity` and `list_repo_files` list recent tagged files by pull request or by repo, and only this server has them. In a sandbox with a shell, `sign_upload_url` uploads files from disk. |
+| Hosted, `https://agents.uploads.sh/mcp` | Any agent, local or cloud. Start here | No `attach` and no git defaults. Pass `repo` and `branch` to `put`, then call `promote` once the PR exists. `list_activity` and `list_repo_files` list recent tagged files by pull request or by repo, and only this server has them. With a shell, `sign_upload_url` uploads files from disk. |
+| Local, `uploads mcp`                    | You want git defaults and the CLI's tools | Same tools as the CLI, including `attach`. Needs the CLI installed.                                |
 
 For auth, scopes, and every tool's parameters, see the [MCP server reference](/docs/mcp).
 

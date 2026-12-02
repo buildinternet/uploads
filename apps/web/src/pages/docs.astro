@@ -11,7 +11,7 @@ const REPO = "https://github.com/buildinternet/uploads";
 
 <DocsPage
   title="Docs"
-  description="Install the uploads CLI, attach screenshots, video, and other artifacts to GitHub PRs, issues, and code reviews, and set up your agent. Hosted and open source."
+  description="Connect the uploads MCP server or install the CLI, attach screenshots, video, and other artifacts to GitHub PRs, issues, and code reviews, and set up your agent. Hosted and open source."
   heading="Docs"
   tagline="Put screenshots, recordings, and other artifacts on GitHub PRs, issues, and code reviews with one command."
 >
@@ -60,16 +60,41 @@ const REPO = "https://github.com/buildinternet/uploads";
     </ul>
   </section>
 
+  <section id="connect">
+    <h2>
+      Connect your agent <a
+        class="anchor"
+        data-pagefind-ignore
+        href="#connect"
+        aria-label="Link to this section">#</a
+      >
+    </h2>
+    <p>
+      The quickest setup is the MCP server. Add this URL to your agent's MCP settings and sign in.
+      It works for agents on your machine and in the cloud, with nothing to install:
+    </p>
+    <div class="cmd slash">
+      <span class="text">https://agents.uploads.sh/mcp</span>
+      <button type="button" data-copy="https://agents.uploads.sh/mcp" aria-live="polite"
+        >copy</button
+      >
+    </div>
+    <p class="pointer">
+      The command for Claude Code, Codex, Cursor, and OpenCode:&#32;
+      <a href="/docs/agents">Set up your agent <span class="go">→</span></a>
+    </p>
+  </section>
+
   <section id="install">
     <h2>
-      Install &amp; sign in <a
+      Install the CLI <a
         class="anchor"
         data-pagefind-ignore
         href="#install"
         aria-label="Link to this section">#</a
       >
     </h2>
-    <p>Install the CLI globally:</p>
+    <p>For your own terminal, CI, and page capture, install the CLI globally:</p>
     <div class="cmd">
       <span class="text">npm install -g @buildinternet/uploads</span>
       <button type="button" data-copy="npm install -g @buildinternet/uploads" aria-live="polite"
@@ -148,7 +173,7 @@ const REPO = "https://github.com/buildinternet/uploads";
       </a>
       <a class="card" href="/docs/agents">
         <h3>Set up your agent <span class="go">→</span></h3>
-        <p>Install the agent skills and the MCP server so your agent uploads on its own.</p>
+        <p>Connect the MCP server so your agent uploads on its own, locally or in the cloud.</p>
       </a>
       <a class="card" href="/docs/mcp">
         <h3>MCP server <span class="go">→</span></h3>

@@ -291,6 +291,8 @@ staged files are promoted into the PR's attachments comment automatically.
 - Guide, coding agents: https://uploads.sh/guides/coding-agent-screenshots
 - Guide, issues in other repos: https://uploads.sh/guides/screenshots-in-issues-you-dont-own
 - Guide, cloud agents: https://uploads.sh/guides/cloud-agent-screenshots
+- Guide, MCP uploads from any client: https://uploads.sh/guides/mcp-upload-screenshots-github
+- Guide, gh --attach or uploads: https://uploads.sh/guides/gh-attach-vs-uploads
 - Source: https://github.com/buildinternet/uploads
 
 ## Legal

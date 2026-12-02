@@ -1,0 +1,208 @@
+---
+title: An MCP server for uploading screenshots and video to GitHub pull requests
+description: Give Claude Code, Codex, Cursor, or any MCP client a tool that uploads screenshots, video, and files to GitHub pull requests and issues. Setup, the upload flow, staging before a PR exists, and holds for secrets.
+heading: Upload screenshots to GitHub from any MCP client
+tagline: One server for Claude Code, Codex, Cursor, and any other agent that speaks MCP.
+navLabel: MCP uploads
+navOrder: 7
+toc:
+  - { id: why, label: Why an MCP server }
+  - { id: connect, label: Connect your agent }
+  - { id: app, label: Install the GitHub App }
+  - { id: upload, label: Upload a screenshot }
+  - { id: stage, label: Before the PR exists }
+  - { id: safety, label: Public files and holds }
+  - { id: gh-attach, label: Compared with gh --attach }
+faq:
+  - q: Is there an MCP server that uploads screenshots to GitHub?
+    a: Yes. The uploads hosted MCP server at agents.uploads.sh/mcp gives an agent tools that upload a screenshot, video, or file and post it to a pull request or issue. It works in Claude Code, Codex, Cursor, OpenCode, and any other client that supports remote MCP servers.
+  - q: Can the GitHub MCP server upload images to a pull request?
+    a: No. GitHub has no public API for attachments, so the GitHub MCP server has no upload tool. An agent needs a separate upload tool, such as the uploads MCP server, or a shell with gh 2.99 or newer for gh --attach.
+  - q: How does an agent upload a file through MCP without sending base64?
+    a: It calls sign_upload_url with the file name. The server returns a short-lived URL and a curl command, and the agent sends the file straight from disk. An agent with no shell passes the file to put as base64, or as a public HTTPS URL that the server fetches.
+  - q: Can an agent upload video through the MCP server?
+    a: Yes. MP4, WebM, and MOV upload the same way as screenshots. The pull request comment shows a poster image that links to a page where the video plays.
+  - q: Does every agent need its own setup?
+    a: Each agent needs the server URL added once. After that the tools, arguments, and results are the same in every agent, so one set of instructions covers all of them.
+---
+
+import TabItem from "../../../components/docs/TabItem.astro";
+import Tabs from "../../../components/docs/Tabs.astro";
+
+<section class="lead" id="why">
+
+## Why an MCP server <a class="anchor" data-pagefind-ignore href="#why" aria-label="Link to this section">#</a>
+
+GitHub has no public API for attachments, so the GitHub MCP server
+[has no tool that uploads an image](https://github.com/github/github-mcp-server/issues/738). An
+agent that takes a screenshot needs another way to get it into the pull request. The uploads
+hosted MCP server is that tool. With it, an agent can:
+
+- Upload screenshots, video, PDFs, and logs to a pull request or an issue.
+- Stage files on a branch before the pull request exists.
+- Keep one attachments comment on the pull request, updated on each upload.
+- Get back a public URL and Markdown for anything it uploads.
+
+The tools are the same in every MCP client. A team that uses Claude Code, Codex, and Cursor
+connects each one to the same server, and each agent uploads the same way. The agent needs an
+uploads sign-in. It does not need the uploads CLI, `gh`, or a GitHub token.
+
+</section>
+
+<section id="connect">
+
+## Connect your agent <a class="anchor" data-pagefind-ignore href="#connect" aria-label="Link to this section">#</a>
+
+Add the server to your MCP client:
+
+<Tabs syncKey="agent-runtime">
+  <TabItem label="Claude Code">
+
+```bash
+claude mcp add --transport http uploads https://agents.uploads.sh/mcp
+```
+
+  </TabItem>
+  <TabItem label="Codex">
+
+```bash
+codex mcp add uploads --url https://agents.uploads.sh/mcp
+```
+
+  </TabItem>
+  <TabItem label="Cursor">
+
+Add it in Cursor's MCP settings, or in `.cursor/mcp.json`:
+
+```json title=".cursor/mcp.json" frame="code"
+{
+  "mcpServers": {
+    "uploads": { "url": "https://agents.uploads.sh/mcp" }
+  }
+}
+```
+
+  </TabItem>
+  <TabItem label="OpenCode">
+
+```bash
+opencode mcp add uploads --url https://agents.uploads.sh/mcp
+```
+
+  </TabItem>
+  <TabItem label="Other clients">
+
+Add a remote (Streamable HTTP) server with this URL:
+
+```text
+https://agents.uploads.sh/mcp
+```
+
+  </TabItem>
+</Tabs>
+
+The client opens a browser to sign in on first use.
+
+<div class="pointer">
+  Using claude.ai or Cowork? Add uploads from the
+  [Claude directory](https://claude.ai/directory/uploads) instead.
+</div>
+
+<div class="pointer">
+  Agent can't open a browser? Send a workspace or service token as a bearer token. See
+  <a href="/docs/mcp#auth">Authentication <span class="go">→</span></a>
+</div>
+
+</section>
+
+<section id="app">
+
+## Install the GitHub App <a class="anchor" data-pagefind-ignore href="#app" aria-label="Link to this section">#</a>
+
+Install the [uploads GitHub App](/docs/github-app) on the repository. It posts the attachments
+comment for uploads made through the hosted server. Without it, the agent can still paste the
+Markdown it gets back into the pull request.
+
+</section>
+
+<section id="upload">
+
+## Upload a screenshot <a class="anchor" data-pagefind-ignore href="#upload" aria-label="Link to this section">#</a>
+
+The agent calls `sign_upload_url` with the file name, the repo, and the branch it is working on:
+
+```json title="sign_upload_url arguments" frame="code"
+{
+  "files": [{ "filename": "settings-after.png" }],
+  "repo": "acme/web",
+  "branch": "feat/settings",
+  "state": "after"
+}
+```
+
+The server returns a short-lived upload URL and a `curl` line for each file. The agent runs it,
+and the file goes straight from disk:
+
+```bash title="Run by the agent" frame="code"
+curl -sS --fail-with-body -T 'settings-after.png' 'https://agents.uploads.sh/u/…'
+```
+
+The response has the file's public URL and Markdown. If the branch has one open pull request, the
+file attaches to it. The agent then calls `comment` with the repo and the pull request number to
+update the attachments comment.
+
+Video uploads the same way. The comment shows a poster image that links to a page where the video
+plays.
+
+<div class="pointer">
+  No shell? Pass the file to `put` as base64, or as a public HTTPS URL.
+  <a href="/guides/cloud-agent-screenshots#upload">See cloud agents <span class="go">→</span></a>
+</div>
+
+</section>
+
+<section id="stage">
+
+## Before the PR exists <a class="anchor" data-pagefind-ignore href="#stage" aria-label="Link to this section">#</a>
+
+An agent usually takes screenshots before it opens the pull request. The same call with `repo`
+and `branch` stages each file for that branch. When the pull request opens, the GitHub App posts
+everything staged in one comment. Without the App, the agent calls `promote` with the branch and
+the new pull request number.
+
+<div class="pointer">
+  Full flow and arguments:
+  <a href="/docs/mcp#stage-and-promote">Stage, then promote <span class="go">→</span></a>
+</div>
+
+</section>
+
+<section id="safety">
+
+## Public files and holds <a class="anchor" data-pagefind-ignore href="#safety" aria-label="Link to this section">#</a>
+
+Uploaded files are public to anyone with the URL, including files attached to a private
+repository. Tell the agent not to capture screens that show credentials or customer data.
+
+On workspaces with [AI labels](/docs/ai-labels) turned on, the hosted server also checks each
+upload. A file that appears to show a secret, an ID, or a card number is held for review. A held
+file stays out of the pull request comment, and its URL does not serve the image until a
+workspace member approves it. The agent can list held files with `list_held`. See
+[Held uploads](/docs/ai-labels#held-uploads).
+
+</section>
+
+<section id="gh-attach">
+
+## Compared with `gh --attach` <a class="anchor" data-pagefind-ignore href="#gh-attach" aria-label="Link to this section">#</a>
+
+GitHub CLI 2.99 added an `--attach` flag that uploads an image or video to an issue, pull request,
+or comment. If your agent has a shell, `gh`, and push access to the repository, it works with no
+other setup. It is not available through MCP, so an agent without that shell can't use it.
+
+<div class="pointer">
+  Which one fits your agent:
+  <a href="/guides/gh-attach-vs-uploads">`gh --attach` or uploads <span class="go">→</span></a>
+</div>
+
+</section>
