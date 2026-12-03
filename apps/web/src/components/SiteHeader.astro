@@ -7,7 +7,7 @@
  *
  * Left: <Brand /> + optional badge.
  * Right (consistent on every surface): Files (signed-in only) · Docs ·
- * Star on GitHub · <AuthIndicator /> (Sign in CTA, or avatar menu).
+ * GitHub · <AuthIndicator /> (Sign in CTA, or avatar menu).
  *
  * The nav stays this short on purpose. Changelog lives in the footer under
  * Resources; it is a thing you go read occasionally, not a place you navigate
@@ -19,7 +19,6 @@
  *
  * Centered auth cards (login, device, invite, consent) omit this header.
  */
-import { formatStars, githubStarCount } from "../lib/github-stars";
 import AuthIndicator from "./AuthIndicator.astro";
 import Brand from "./Brand.astro";
 import ThemeToggle from "./ThemeToggle.astro";
@@ -44,9 +43,6 @@ const { authOrigin, badge, sidebarToggle = false } = Astro.props;
 // literal (a no-op template-literal statement in the browser).
 const SIDEBAR_TOGGLE_BINDER = `(function(){var b=document.querySelector("[data-shell-sidebar-toggle]");if(!b||b.dataset.bound==="1")return;b.dataset.bound="1";b.addEventListener("click",function(){window.dispatchEvent(new CustomEvent("shell:sidebar-toggle"));});})();`;
 const REPO = "https://github.com/buildinternet/uploads";
-// Resolved server-side: no page CSP allows api.github.com in connect-src, so
-// the old client fetch was blocked everywhere. See lib/github-stars.
-const stars = await githubStarCount();
 
 // Section match, not exact match: /docs/agents should light up "Docs", and
 // /account/workspaces/acme/files should light up "Files".
@@ -102,14 +98,12 @@ const inSection = (base: string) => path === base || path.startsWith(base + "/")
           aria-current={inSection("/docs") ? "page" : undefined}>Docs</a
         >
       </nav>
-      <a class="star-cta" href={REPO} aria-label="Star buildinternet/uploads on GitHub">
+      <a class="github-link" href={REPO} aria-label="buildinternet/uploads on GitHub">
         <svg viewBox="0 0 16 16" aria-hidden="true">
           <path
-            d="M8 .25a.75.75 0 0 1 .673.418l1.882 3.815 4.21.612a.75.75 0 0 1 .416 1.279l-3.046 2.97.719 4.192a.75.75 0 0 1-1.088.791L8 12.347l-3.766 1.98a.75.75 0 0 1-1.088-.79l.72-4.194L.818 6.374a.75.75 0 0 1 .416-1.28l4.21-.611L7.327.668A.75.75 0 0 1 8 .25Z"
+            d="M8 0c4.42 0 8 3.58 8 8a8.013 8.013 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27-.68 0-1.36.09-2 .27-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A7.995 7.995 0 0 1 0 8c0-4.42 3.58-8 8-8Z"
           ></path>
         </svg>
-        <span class="star-cta__label">Star on GitHub</span>
-        {stars === null ? null : <span class="count">{formatStars(stars)}</span>}
       </a>
       <ThemeToggle />
       {
@@ -245,37 +239,34 @@ const inSection = (base: string) => path === base || path.startsWith(base + "/")
     padding: 2px 9px;
     background: var(--bg, #0c0c0e);
   }
-  .star-cta {
+  /* Same 30px bordered square as the theme toggle beside it. */
+  .github-link {
     display: inline-flex;
     align-items: center;
-    gap: 7px;
+    justify-content: center;
+    box-sizing: border-box;
+    width: 30px;
+    height: 30px;
     color: var(--fg, #e8e8e3);
-    text-decoration: none;
-    font: var(--weight-medium) var(--text-meta) / 1 var(--sans);
     border: 1px solid var(--line, #232327);
     border-radius: var(--radius-sm, 6px);
-    padding: 6px 11px;
-    background: var(--panel, #121214);
+    background: var(--bg, #0c0c0e);
   }
-  .star-cta:hover,
-  .star-cta:focus-visible {
+  .github-link:hover {
     border-color: var(--accent, #c27eff);
-    outline: none;
   }
-  .star-cta svg {
+  .github-link:focus-visible {
+    outline: 2px solid var(--accent, #c27eff);
+    outline-offset: 2px;
+  }
+  .github-link svg {
     width: 14px;
     height: 14px;
     fill: currentColor;
   }
-  .star-cta .count {
-    color: var(--muted, #7d7d77);
-    border-left: 1px solid var(--line, #232327);
-    padding-left: 7px;
-    font-variant-numeric: tabular-nums;
-  }
   /* --bp-stack (680px, see signed-in-shell.css): the header competes with
-     content for a small screen — tighten padding and collapse the star CTA
-     to its icon so the bar stays a single row. */
+     content for a small screen — tighten padding so the bar stays a single
+     row. */
   @media (max-width: 680px) {
     .site-header__inner {
       padding: 10px 16px;
@@ -283,13 +274,6 @@ const inSection = (base: string) => path === base || path.startsWith(base + "/")
     }
     .site-header__end {
       gap: 10px;
-    }
-    .star-cta {
-      padding: 6px 8px;
-    }
-    .star-cta__label,
-    .star-cta .count {
-      display: none;
     }
   }
 </style>
