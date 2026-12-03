@@ -1,5 +1,11 @@
 # @buildinternet/uploads
 
+## 0.64.2
+
+### Patch Changes
+
+- 82c076f: `uploads admin enrollment --email` help now names the new sender, `invites@send.uploads.sh`.
+
 ## 0.64.1
 
 ### Patch Changes
