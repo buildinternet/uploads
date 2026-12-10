@@ -14,8 +14,19 @@ type Props = DocsPageExtras & {
 
 const { title, description, head, ...extras } = Astro.props;
 setDocsPageExtras(Astro.locals, extras);
+
+// In `astro dev` the content.config.ts import does succeed, so StarlightPage
+// validates against our extended docs schema and rejects a page without its
+// required fields. Pass them too. The overrides still read the locals, and
+// the nav is built from the collection, so these values don't show up there.
+const required = {
+  heading: extras.heading,
+  tagline: extras.tagline,
+  navLabel: extras.heading,
+  navOrder: 1,
+};
 ---
 
-<StarlightPage frontmatter={{ title, description, head }}>
+<StarlightPage frontmatter={{ title, description, head, ...required }}>
   <slot />
 </StarlightPage>
