@@ -147,7 +147,7 @@ export function stripePluginOrNone(env: StripePluginEnv, db: Db) {
   }
 
   const stripeClient = new Stripe(env.STRIPE_SECRET_KEY, {
-    apiVersion: "2026-06-24.dahlia",
+    apiVersion: "2026-11-18.endive",
     // Workers has no Node `http`/`https` module — force the fetch-based
     // client rather than relying on the SDK's "workerd" export-condition
     // auto-selection, which isn't guaranteed under every bundler/test

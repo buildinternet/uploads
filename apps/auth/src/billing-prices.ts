@@ -42,7 +42,7 @@ async function fetchProPrice(env: BillingPricesEnv): Promise<PriceInfo | null> {
   if (!env.STRIPE_SECRET_KEY || !env.STRIPE_PRO_PRICE_ID) return null;
 
   const stripeClient = new Stripe(env.STRIPE_SECRET_KEY, {
-    apiVersion: "2026-06-24.dahlia",
+    apiVersion: "2026-11-18.endive",
     // Same rationale as stripe-plugin.ts: Workers has no Node http/https
     // module, force the fetch-based client rather than relying on export
     // condition auto-selection.
