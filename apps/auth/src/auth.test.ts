@@ -51,6 +51,37 @@ describe("upsertGithubLogin", () => {
   });
 });
 
+// A pending `$context` created by one request can never settle for another
+// once the first request ends (workerd cross-request promise rule), so
+// createAuth only shares an instance after its init has settled.
+describe("createAuth instance sharing", () => {
+  function env(): AuthEnv {
+    return {
+      DB: createFakeD1(),
+      BETTER_AUTH_SECRET: "x".repeat(32),
+      BETTER_AUTH_URL: "https://uploads.sh",
+      WEB_ORIGIN: "https://uploads.sh",
+      ENVIRONMENT: "production",
+      AUTH_RATE_LIMIT_DISABLED: "true",
+    };
+  }
+
+  it("does not hand an instance that is still initializing to a concurrent caller", async () => {
+    const e = env();
+    const [first, second] = await Promise.all([createAuth(e), createAuth(e)]);
+    expect(first).not.toBeNull();
+    expect(second).not.toBeNull();
+    expect(second).not.toBe(first);
+  });
+
+  it("reuses the instance once its init has settled", async () => {
+    const e = env();
+    const first = await createAuth(e);
+    const second = await createAuth(e);
+    expect(second).toBe(first);
+  });
+});
+
 // Rate-limit storage selection (2026-08-23 incident follow-up). The point of
 // these two: production must get the binding-backed customStorage, and every
 // binding-less caller (tests, bare local envs) must still build without one.

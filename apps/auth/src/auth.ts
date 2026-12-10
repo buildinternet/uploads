@@ -1298,9 +1298,19 @@ export async function createAuth(env: AuthEnv): Promise<BetterAuthInstance | nul
     return cachedInstance;
   }
 
-  cachedInstance = buildAuth(env, signingSecret, github, dashApiKey);
+  const instance = buildAuth(env, signingSecret, github, dashApiKey);
+  // Settle Better Auth's init promise in this request before sharing the
+  // instance. Every `auth.handler` call awaits `$context`, which was created
+  // by the request that built the instance. If that request ends first (a
+  // client abort), the still-pending promise can never settle for any other
+  // request, and workerd fails them with "This promise was created by a
+  // request that has since ended". A settled promise is safe to await from
+  // any request. Concurrent cold requests each build their own instance
+  // until one finishes; the last to finish is kept.
+  await instance.$context;
+  cachedInstance = instance;
   cachedKey = key;
   cachedDB = env.DB;
   cachedEmail = env.EMAIL;
-  return cachedInstance;
+  return instance;
 }
