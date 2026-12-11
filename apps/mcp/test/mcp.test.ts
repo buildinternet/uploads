@@ -1545,6 +1545,42 @@ describe("mcp worker", () => {
     expect(neither.isError).toBe(true);
   });
 
+  it("approve reports each file when a later one is rate limited", async () => {
+    const { env, bucket, metadata } = await makeEnv();
+    const keys = ["gh/acme/web/pull/12/a.png", "gh/acme/web/pull/12/b.png"];
+    for (const key of keys) {
+      await bucket.put(key, new Uint8Array([1]), {
+        customMetadata: { "content-sha256": "ab".repeat(32) },
+      });
+      metadata.set(`test-ws ${key}`, new Map([["ai.hold", "pending"]]));
+    }
+    const realApi = (env as unknown as { API: Fetcher }).API;
+    let approvals = 0;
+    (env as unknown as { API: Fetcher }).API = {
+      fetch: async (input: RequestInfo | URL, init?: RequestInit) => {
+        const request = new Request(input, init);
+        if (new URL(request.url).pathname.endsWith("/files/approve") && ++approvals === 2) {
+          return Response.json(
+            {
+              error: { code: "rate_limited", type: "rate_limited", message: "Too many requests." },
+            },
+            { status: 429 },
+          );
+        }
+        return realApi.fetch(request);
+      },
+    } as unknown as Fetcher;
+
+    const result = await callTool(env, "approve", { keys });
+    expect(result.isError, JSON.stringify(result.content)).toBe(false);
+    expect(result.structuredContent).toMatchObject({
+      files: [
+        { key: keys[0], action: "approved" },
+        { key: keys[1], action: "failed", error: { code: "rate_limited" } },
+      ],
+    });
+  });
+
   it.each([
     "ui://uploads/staged-media-v1.html",
     "ui://uploads/media-v2.html",

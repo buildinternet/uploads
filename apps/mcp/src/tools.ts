@@ -1974,17 +1974,29 @@ function createRemoteToolkit(ctx: RemoteToolContext) {
               const sha = byKey.get(key)?.sha;
               return { key, reason: undefined, sha: typeof sha === "string" ? sha : undefined };
             });
-        const files = [];
+        // One request per file, so report each file's outcome: a rate limit
+        // on the second file must not hide that the first was approved.
+        const files: Record<string, unknown>[] = [];
+        let firstError: unknown;
         for (const { key, reason, sha } of toApprove) {
-          const result = await api<{ approved: boolean }>("/files/approve", {
-            method: "POST",
-            query: { key, expected_sha: sha ?? undefined },
-          });
-          files.push({
-            key,
-            action: result.approved ? "approved" : "not_held",
-            ...(reason ? { reason } : {}),
-          });
+          try {
+            const result = await api<{ approved: boolean }>("/files/approve", {
+              method: "POST",
+              query: { key, expected_sha: sha ?? undefined },
+            });
+            files.push({
+              key,
+              action: result.approved ? "approved" : "not_held",
+              ...(reason ? { reason } : {}),
+            });
+          } catch (err) {
+            firstError ??= err;
+            files.push({ key, action: "failed", error: errorDetail(err) });
+          }
+        }
+        // Nothing changed: surface the error itself (a scope error re-consents).
+        if (firstError !== undefined && files.every((f) => f.action === "failed")) {
+          throw firstError;
         }
         return { files };
       },
