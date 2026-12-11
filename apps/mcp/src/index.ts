@@ -43,7 +43,7 @@ import {
   type WorkspaceVars,
 } from "@uploads/api/workspace";
 import { userUploaderIdentity } from "@uploads/api/uploader-identity";
-import type { ClassifierHandoff, StreamedBody } from "@uploads/api/files";
+import type { StreamedBody } from "@uploads/api/files";
 import { DEFAULT_MAX_UPLOAD_BYTES } from "@uploads/api/guards";
 import { mcpClientInfo, recordClient, userClientPrincipal } from "@uploads/api/client-activity";
 import { protectedResourceMetadata, requestOrigin } from "@uploads/api/well-known";
@@ -207,52 +207,6 @@ async function workspacePathAuth(c: Context<WorkspaceVars>, next: Next): Promise
   return workspaceAuth(c, next);
 }
 
-/**
- * Hosted uploads are classified on uploads-api, over the `API` service
- * binding (`routes/internal-classify.ts` there), so this worker needs no
- * OpenRouter key or classifier bindings of its own. Unbound (previews,
- * self-hosters), uploads are not classified. Never throws: classification
- * fails open.
- */
-function classifierHandoff(env: Env): ClassifierHandoff | undefined {
-  const api = env.API;
-  if (!api) return undefined;
-  return async ({ workspaceName, key, bytes, contentType, enforceHold }) => {
-    const url = new URL("https://api.internal/internal/classify");
-    url.searchParams.set("workspace", workspaceName);
-    url.searchParams.set("key", key);
-    if (enforceHold) url.searchParams.set("enforceHold", "1");
-    try {
-      const res = await api.fetch(url, {
-        method: "POST",
-        headers: { "Content-Type": contentType },
-        body: bytes,
-      });
-      if (!res.ok) {
-        console.error({
-          event: "classifier_handoff_failed",
-          workspace: workspaceName,
-          status: res.status,
-        });
-      }
-    } catch (err) {
-      console.error({ event: "classifier_handoff_failed", workspace: workspaceName, err });
-    }
-  };
-}
-
-/** The request's `waitUntil`, or `undefined` without an execution context (tests). */
-function requestWaitUntil(
-  c: Context<WorkspaceVars>,
-): ((promise: Promise<unknown>) => void) | undefined {
-  try {
-    const ctx = c.executionCtx;
-    return (promise) => ctx.waitUntil(promise);
-  } catch {
-    return undefined;
-  }
-}
-
 /** Builds a fresh server for this request — same tool catalog for both eras, so they can't drift. */
 function buildServer(
   c: Context<WorkspaceVars>,
@@ -274,9 +228,7 @@ function buildServer(
           authScopes: c.get("authScopes"),
           uploaderIdentity: c.get("uploaderIdentity") ?? { kind: "none" },
           resourceMetadataUrl: `${requestOrigin(c.req.url)}/.well-known/oauth-protected-resource`,
-          bearer: bearerFrom(c.req.header("Authorization")) || undefined,
-          waitUntil: requestWaitUntil(c),
-          classifierHandoff: classifierHandoff(c.env),
+          apiAuthorization: apiAuthorizationFor(bearerFrom(c.req.header("Authorization"))),
           fileUploads: fileUploads === "list",
         }),
         c.get("authScopes").includes("files:read"),
@@ -385,6 +337,11 @@ async function handleMcp(c: Context<WorkspaceVars>): Promise<Response> {
   }
 }
 
+/** The `Authorization` value tools forward to uploads-api, if the caller sent a bearer. */
+function apiAuthorizationFor(bearer: string | null | undefined): string | undefined {
+  return bearer ? `Bearer ${bearer}` : undefined;
+}
+
 /** Bodies larger than this (tool calls carrying file bytes) skip the clientInfo read. */
 const CLIENT_INFO_MAX_BODY_BYTES = 64 * 1024;
 
@@ -434,7 +391,8 @@ const TICKET_BUFFER_MAX_BYTES = DEFAULT_MAX_UPLOAD_BYTES;
  * the same `put` path as the tool, minus the comment sync.
  */
 async function handleTicketUpload(c: Context<WorkspaceVars>): Promise<Response> {
-  const claims = await verifyUploadTicket(c.env, c.req.param("ticket") ?? "");
+  const ticket = c.req.param("ticket") ?? "";
+  const claims = await verifyUploadTicket(c.env, ticket);
   if (!claims) {
     throw new UnauthorizedError(
       "This upload URL is invalid or expired. Call sign_upload_url again.",
@@ -475,9 +433,10 @@ async function handleTicketUpload(c: Context<WorkspaceVars>): Promise<Response> 
         (scope): scope is FileScope => scope === "files:write" || scope === "files:read",
       ),
       uploaderIdentity: claims.who,
+      // uploads-api verifies the ticket itself and acts as the credential
+      // that minted it (`dualWorkspaceAuth`'s ticket lane).
+      apiAuthorization: `Ticket ${ticket}`,
       resourceMetadataUrl: `${requestOrigin(c.req.url)}/.well-known/oauth-protected-resource`,
-      waitUntil: requestWaitUntil(c),
-      classifierHandoff: classifierHandoff(c.env),
     },
     claims.args,
     body,

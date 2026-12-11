@@ -3,6 +3,7 @@
  * plus `put` with `pr` + `branch` promote-after).
  */
 import { beforeAll, describe, expect, it } from "vitest";
+import { bindApi } from "./bind-api";
 import app from "../src/index";
 import { sha256Hex, type WorkspaceRecord } from "@uploads/api/workspace";
 import { FakeR2Bucket } from "@uploads/storage/test/fake-r2";
@@ -205,6 +206,7 @@ async function makeEnv(opts: { boundTo?: string } = {}) {
     GITHUB_CACHE: githubCache,
     ...GITHUB_APP_CFG_ENV,
   } as unknown as Env;
+  bindApi(env);
   return { env, bucket, links, metadata, githubCache };
 }
 
@@ -275,6 +277,25 @@ describe("hosted put: branch staging", () => {
     expect(meta?.get("gh.branch")).toBe("feature/x");
     expect(meta?.get("gh.repo")).toBe("acme/widgets");
     expect(meta?.get("state")).toBe("after");
+  });
+
+  it("unstages a branch's staged files through uploads-api", async () => {
+    const { env, bucket, metadata } = await makeEnv();
+    await callTool(env, "put", {
+      contentBase64: PNG_B64,
+      filename: "hero.png",
+      branch: "feature/x",
+      repo: "acme/widgets",
+    });
+    const result = await callTool(env, "unstage", { repo: "acme/widgets", branch: "feature/x" });
+    expect(result.isError, JSON.stringify(result.content)).toBe(false);
+    expect(result.structuredContent).toMatchObject({
+      dryRun: false,
+      files: [{ key: "gh/acme/widgets/branch/feature-x/hero.png", action: "unstaged" }],
+    });
+    const meta = metadata.get(`${WS} gh/acme/widgets/branch/feature-x/hero.png`);
+    expect(meta?.get("gh.status")).toBe("unstaged");
+    expect(bucket.store.has("gh/acme/widgets/branch/feature-x/hero.png")).toBe(true);
   });
 
   it("usage errors: branch without repo", async () => {

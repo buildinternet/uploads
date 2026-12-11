@@ -1,4 +1,5 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { bindApi } from "./bind-api";
 import { exportJWK, generateKeyPair, SignJWT, type JWK } from "jose";
 import app from "../src/index";
 import { STAGED_MEDIA_RESOURCE } from "../src/staged-media-ui";
@@ -138,23 +139,6 @@ async function signOAuthToken(
  * so tools that write through the API (`src/api-client.ts`) run its routes
  * exactly as the service binding does in production.
  */
-// Imported by name at runtime: typechecking uploads-api's entry against this
-// worker's Env would fail on bindings only uploads-api has.
-const API_MODULE = "@uploads/api";
-
-function bindApi(env: Env): Env {
-  const ctx = { waitUntil() {}, passThroughOnException() {}, props: {} };
-  (env as { API?: unknown }).API = {
-    fetch: async (input: RequestInfo | URL, init?: RequestInit) => {
-      const { default: apiWorker } = (await import(/* @vite-ignore */ API_MODULE)) as {
-        default: { fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> };
-      };
-      return apiWorker.fetch(new Request(input, init), env, ctx as unknown as ExecutionContext);
-    },
-  };
-  return env;
-}
-
 /**
  * Fake bindings following apps/api/test/routes-auth.test.ts: KV returns the
  * workspace record (only for the test-ws key), D1 returns a token row only
@@ -1248,9 +1232,8 @@ describe("mcp worker", () => {
     expect(bucket.store.size).toBe(2);
   });
 
-  it("evaluates the active-content gate once for a whole SVG batch (issue #929)", async () => {
-    // The gate is a workspace-level answer costing a KV read per host — one
-    // tool call must resolve it once, not once per file.
+  it("uploads an SVG batch when the active-content gate allows it (issue #929)", async () => {
+    // uploads-api evaluates the gate on each file's PUT.
     const { env: base, bucket } = await makeEnv();
     const hostReads: string[] = [];
     const registry = base.REGISTRY;
@@ -1270,6 +1253,7 @@ describe("mcp worker", () => {
         },
       },
     } as unknown as Env;
+    bindApi(env);
     const svg = btoa('<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"></svg>');
     const result = await callTool(env, "put", {
       files: [
@@ -1291,9 +1275,7 @@ describe("mcp worker", () => {
       "image/svg+xml",
     ]);
     expect(bucket.store.size).toBe(3);
-    // Each host checked once for the whole batch.
     expect(hostReads.length).toBeGreaterThan(0);
-    expect(new Set(hostReads).size).toBe(hostReads.length);
   });
 
   it("multi-file put returns partial failures without aborting the batch", async () => {
@@ -3131,139 +3113,60 @@ describe("sign_upload_url and PUT /u/:ticket (issue #1242)", () => {
   });
 });
 
-describe("classifying hosted uploads (issue #1148)", () => {
-  /** An execution context that records what was handed to `waitUntil`. */
-  function executionCtx() {
-    const pending: Promise<unknown>[] = [];
-    const ctx = {
-      waitUntil: (promise: Promise<unknown>) => void pending.push(promise),
-      passThroughOnException: () => undefined,
-      props: {},
-    } as unknown as ExecutionContext;
-    return { ctx, pending };
-  }
-
-  /** An env whose `API` binding records each handoff to uploads-api. */
-  async function classifyingEnv() {
+describe("relaying hosted uploads to uploads-api", () => {
+  /** Wraps the env's API binding to record what each relayed request carried. */
+  async function recordingEnv() {
     const made = await makeEnv();
-    const handoffs: { url: URL; contentType: string | null; size: number }[] = [];
     const env = made.env as unknown as Record<string, unknown>;
     env.WORKSPACE_SECRETS_KEY = "test-workspace-secrets-key";
+    const api = env.API as {
+      fetch: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
+    };
+    const relayed: { method: string; url: URL; headers: Headers }[] = [];
     env.API = {
-      fetch: async (input: URL, init: RequestInit) => {
-        handoffs.push({
-          url: new URL(input),
-          contentType: new Headers(init.headers).get("Content-Type"),
-          size: (init.body as Uint8Array).byteLength,
+      fetch: (input: RequestInfo | URL, init?: RequestInit) => {
+        const request = new Request(input, init);
+        relayed.push({
+          method: request.method,
+          url: new URL(request.url),
+          headers: request.headers,
         });
-        return new Response(null, { status: 202 });
+        return api.fetch(request);
       },
     };
-    return { ...made, handoffs };
+    return { ...made, relayed };
   }
 
-  it("hands put's bytes to uploads-api and says a hold may follow", async () => {
-    const { env, handoffs } = await classifyingEnv();
-    const { ctx, pending } = executionCtx();
-    const response = await app.request(
-      "/test-ws/mcp",
-      {
-        method: "POST",
-        body: JSON.stringify({
-          jsonrpc: "2.0",
-          id: 1,
-          method: "tools/call",
-          params: {
-            name: "put",
-            arguments: { contentBase64: PNG_B64, filename: "shot.png", key: "shots/shot.png" },
-          },
-        }),
-        headers: {
-          Authorization: `Bearer ${TOKEN}`,
-          Accept: "application/json, text/event-stream",
-          "Content-Type": "application/json",
-        },
-      },
-      env,
-      ctx,
-    );
-    const body = (await response.json()) as {
-      result: { structuredContent: Record<string, unknown> };
-    };
-    expect(body.result.structuredContent).toMatchObject({
+  it("puts as the caller, marked as the MCP surface", async () => {
+    const { env, relayed, metadata } = await recordingEnv();
+    const result = await callTool(env, "put", {
+      contentBase64: PNG_B64,
+      filename: "shot.png",
       key: "shots/shot.png",
-      holdCheck: "pending",
+      metadata: { caption: "After: checkout page" },
     });
-    await Promise.all(pending);
-    expect(handoffs).toHaveLength(1);
-    const [handoff] = handoffs;
-    expect(handoff!.url.host).toBe("api.internal");
-    expect(handoff!.url.pathname).toBe("/internal/classify");
-    expect(Object.fromEntries(handoff!.url.searchParams)).toEqual({
-      workspace: "test-ws",
-      key: "shots/shot.png",
-      enforceHold: "1",
-    });
-    expect(handoff!.contentType).toBe("image/png");
-    expect(handoff!.size).toBe(PNG_BYTES.length);
+    expect(result.isError, JSON.stringify(result.content)).toBe(false);
+    const put = relayed.find((r) => r.method === "PUT")!;
+    expect(put.url.host).toBe("api.internal");
+    expect(put.url.pathname).toBe("/v1/workspaces/test-ws/files/shots/shot.png");
+    expect(put.headers.get("Authorization")).toBe(`Bearer ${TOKEN}`);
+    expect(put.headers.get("X-Uploads-Surface")).toBe("mcp");
+    expect(metadata.get("test-ws shots/shot.png")?.get("caption")).toBe("After: checkout page");
   });
 
-  it("hands a signed upload to uploads-api", async () => {
-    const { env, handoffs } = await classifyingEnv();
+  it("relays a signed upload with its ticket, not a bearer", async () => {
+    const { env, relayed, bucket } = await recordingEnv();
     const signed = await callTool(env, "sign_upload_url", { files: [{ filename: "shot.png" }] });
     const [upload] = (signed.structuredContent as { uploads: { uploadUrl: string }[] }).uploads;
-    const { ctx, pending } = executionCtx();
     const response = await app.request(
       new URL(upload!.uploadUrl).pathname,
       { method: "PUT", body: PNG_BYTES, headers: { "Content-Length": String(PNG_BYTES.length) } },
       env,
-      ctx,
     );
     expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({ holdCheck: "pending" });
-    await Promise.all(pending);
-    expect(handoffs).toHaveLength(1);
-  });
-
-  it("skips classification without the API binding or an execution context", async () => {
-    const { env, handoffs } = await classifyingEnv();
-    const noCtx = await callTool(env, "put", {
-      contentBase64: PNG_B64,
-      filename: "shot.png",
-      key: "shots/shot.png",
-    });
-    expect(noCtx.structuredContent).not.toHaveProperty("holdCheck");
-    expect(handoffs).toHaveLength(0);
-
-    delete (env as unknown as Record<string, unknown>).API;
-    const { ctx, pending } = executionCtx();
-    const response = await app.request(
-      "/test-ws/mcp",
-      {
-        method: "POST",
-        body: JSON.stringify({
-          jsonrpc: "2.0",
-          id: 1,
-          method: "tools/call",
-          params: {
-            name: "put",
-            arguments: { contentBase64: PNG_B64, filename: "b.png", key: "shots/b.png" },
-          },
-        }),
-        headers: {
-          Authorization: `Bearer ${TOKEN}`,
-          Accept: "application/json, text/event-stream",
-          "Content-Type": "application/json",
-        },
-      },
-      env,
-      ctx,
-    );
-    const body = (await response.json()) as {
-      result: { structuredContent: Record<string, unknown> };
-    };
-    expect(body.result.structuredContent).not.toHaveProperty("holdCheck");
-    expect(pending).toHaveLength(0);
+    const put = relayed.filter((r) => r.method === "PUT").at(-1)!;
+    expect(put.headers.get("Authorization")).toMatch(/^Ticket /);
+    expect(bucket.store.size).toBe(1);
   });
 });
 
