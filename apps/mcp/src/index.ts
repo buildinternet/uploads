@@ -274,6 +274,7 @@ function buildServer(
           authScopes: c.get("authScopes"),
           uploaderIdentity: c.get("uploaderIdentity") ?? { kind: "none" },
           resourceMetadataUrl: `${requestOrigin(c.req.url)}/.well-known/oauth-protected-resource`,
+          bearer: bearerFrom(c.req.header("Authorization")) || undefined,
           waitUntil: requestWaitUntil(c),
           classifierHandoff: classifierHandoff(c.env),
           fileUploads: fileUploads === "list",

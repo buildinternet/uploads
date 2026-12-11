@@ -24,6 +24,7 @@ import {
 } from "../file-metadata";
 import {
   checkDeclaredLength,
+  DEFAULT_MAX_UPLOAD_BYTES,
   isGatedContentType,
   maxBytesForContentType,
   normalizeDeclaredContentType,
@@ -48,6 +49,8 @@ import { effectiveHold } from "../upload-hold-read";
 import { attachmentTargetFor, resyncAttachmentComment } from "../upload-hold-service";
 import type { WorkspaceVars } from "../workspace";
 import { dbFor, primaryDbFor } from "../db-session";
+import type { StreamedBody } from "../streamed-body";
+import { INTERNAL_API_HOST } from "./internal-slack";
 
 /** Handler shape shared by the legacy bearer and canonical dual-auth routers. */
 export type SharedFilesHandler = Handler<WorkspaceVars>;
@@ -250,7 +253,25 @@ export async function putFileHandler(c: Context<WorkspaceVars>) {
   );
   if (declared) throw declared.error;
 
-  const body = await c.req.arrayBuffer();
+  // uploads-mcp relays its `put` tool here over the API service binding
+  // (host `api.internal`, which public traffic can't send). Only that relay
+  // gets the two allowances below.
+  const relayed = new URL(c.req.url).hostname === INTERNAL_API_HOST;
+  const fromMcp = relayed && c.req.header("x-uploads-surface") === "mcp";
+  const idempotencyKey = c.req.header("Idempotency-Key");
+  // 1. A body above the buffer threshold streams to storage, as
+  //    uploads-mcp's own signed-URL uploads did, instead of sitting in the
+  //    isolate's shared 128 MB.
+  const length = Number(c.req.header("Content-Length"));
+  const streamed: StreamedBody | undefined =
+    relayed &&
+    idempotencyKey === undefined &&
+    c.req.raw.body &&
+    Number.isInteger(length) &&
+    length > DEFAULT_MAX_UPLOAD_BYTES
+      ? { stream: c.req.raw.body, size: length }
+      : undefined;
+  const body = streamed ? undefined : await c.req.arrayBuffer();
   const visibility = sanitizeVisibility(c.req.header("x-uploads-visibility"));
   const { provenance, custom } = splitUploadMetaHeaders(c.req.raw.headers);
   // No custom (non-provenance) X-Uploads-Meta-* headers at all: pass
@@ -275,7 +296,6 @@ export async function putFileHandler(c: Context<WorkspaceVars>) {
       META_MAX_KEYS,
     );
   }
-  const bytes = new Uint8Array(body);
   const workspaceName = c.get("workspaceName");
   // Workers have executionCtx; vitest app.request often does not.
   let waitUntil: ((promise: Promise<unknown>) => void) | undefined;
@@ -291,17 +311,26 @@ export async function putFileHandler(c: Context<WorkspaceVars>) {
     visibility,
     metadata,
     replace: wantReplace,
-    surface: "api" as const,
+    surface: fromMcp ? ("mcp" as const) : ("api" as const),
     declaredContentType: c.req.header("Content-Type"),
     waitUntil,
-    enforceHold: clientCanApprove(parseCliUserAgent(c.req.header("User-Agent"))),
+    // 2. Every hosted MCP client can approve a hold with the `approve` tool,
+    //    so an MCP upload is held whatever app is connecting.
+    enforceHold: fromMcp || clientCanApprove(parseCliUserAgent(c.req.header("User-Agent"))),
   };
 
-  const idempotencyKey = c.req.header("Idempotency-Key");
   if (idempotencyKey === undefined) {
-    const result = await putObject(c.env, ws, key, bytes, workspaceName, putOpts);
+    const result = await putObject(
+      c.env,
+      ws,
+      key,
+      streamed ?? new Uint8Array(body!),
+      workspaceName,
+      putOpts,
+    );
     return c.json({ workspace: workspaceName, ...result }, 201);
   }
+  const bytes = new Uint8Array(body!);
 
   // Hash the body once, up front: it anchors the fingerprint and the reconcile
   // check, and is threaded into putObject so it isn't hashed a second time.
@@ -393,7 +422,7 @@ export async function patchFileHandler(c: Context<WorkspaceVars>) {
   if (badKey(key)) throw new ValidationError("invalid key", { code: "invalid_key" });
   const ws = c.get("workspace");
   const store = await storage(c.env, ws);
-  if (!(await store.exists(key))) throw new NotFoundError();
+  if (!(await store.exists(key))) throw new NotFoundError("Object not found.");
 
   const body = await c.req.json().catch(() => null);
   if (body === null || typeof body !== "object" || Array.isArray(body)) {

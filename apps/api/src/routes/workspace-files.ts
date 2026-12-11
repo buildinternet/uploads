@@ -48,7 +48,12 @@ import {
   listObjects,
   setObjectVisibility,
 } from "../files-core";
-import { approveUpload, approverLabel, holdAgain } from "../upload-hold-service";
+import {
+  approveUpload,
+  approverLabel,
+  attachmentTargetFor,
+  holdAgain,
+} from "../upload-hold-service";
 import { effectiveHold, listHeldKeys, presentHoldMetadata } from "../upload-hold-read";
 import { HOLD_AREA_KEY, parseHoldArea, storedHoldReason } from "../upload-hold";
 import { readPublicHold } from "../hosted-hold";
@@ -85,6 +90,23 @@ import {
 // router's `DualAuthVars` is that type plus session fields, so a Context for
 // one is always a valid Context for the other. Same cast pattern as
 // `workspaceManageAuth` in `routes/workspaces.ts`.
+/** `repo` + `pr`/`issue` on `GET files/held`: one PR or issue, or none. */
+function heldTargetFromQuery(
+  repo: string | undefined,
+  pr: string | undefined,
+  issue: string | undefined,
+): { repo: string; kind: "pull" | "issues"; num: number } | undefined {
+  if (pr === undefined && issue === undefined) return undefined;
+  if (pr !== undefined && issue !== undefined) {
+    throw new ValidationError("pass pr or issue, not both");
+  }
+  const num = Number(pr ?? issue);
+  if (!repo || !/^[^/\s]+\/[^/\s]+$/.test(repo) || !Number.isSafeInteger(num) || num < 1) {
+    throw new ValidationError("pr and issue need repo (owner/name) and a positive number");
+  }
+  return { repo: repo.toLowerCase(), kind: pr !== undefined ? "pull" : "issues", num };
+}
+
 function scoped(scope: Parameters<typeof requireScope>[0]): MiddlewareHandler<DualAuthVars> {
   return requireScope(scope) as unknown as MiddlewareHandler<DualAuthVars>;
 }
@@ -456,17 +478,30 @@ export const workspaceFiles = new Hono<DualAuthVars>()
   )
 
   // Files held for approval (`upload-hold.ts`), optionally under one key
-  // prefix.
+  // prefix, or on one PR or issue (`repo` with `pr` or `issue`). A
+  // private-prefix key names its repo only in `gh.repo`, so the PR filter
+  // reads it rather than matching the key.
   .get("/:workspace/files/held", dualWorkspaceAuth(), scoped("files:read"), async (c) => {
     const name = c.get("workspaceName");
     const prefix = c.req.query("prefix") ?? "";
-    const keys = (await listHeldKeys(c.env, name)).filter((key) => key.startsWith(prefix));
+    const target = heldTargetFromQuery(
+      c.req.query("repo"),
+      c.req.query("pr"),
+      c.req.query("issue"),
+    );
+    const held = (await listHeldKeys(c.env, name)).filter((key) => key.startsWith(prefix));
     const [meta, hashes] = await Promise.all([
-      getMetadataForKeys(dbFor(c.env), name, keys, {
-        metaKeys: [HOLD_AREA_KEY, "ai.secret", "ai.pii"],
+      getMetadataForKeys(dbFor(c.env), name, held, {
+        metaKeys: [HOLD_AREA_KEY, "ai.secret", "ai.pii", "gh.repo"],
       }),
-      contentHashesForKeys(dbFor(c.env), name, keys),
+      contentHashesForKeys(dbFor(c.env), name, held),
     ]);
+    const keys = target
+      ? held.filter((key) => {
+          const on = attachmentTargetFor(key, meta.get(key) ?? {});
+          return on?.repo === target.repo && on.kind === target.kind && on.num === target.num;
+        })
+      : held;
     // Members only: this route is behind workspace auth.
     const reviewUrls = await reviewUrlsFor(c.env, c.get("workspace"), keys);
     return c.json({

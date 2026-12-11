@@ -68,14 +68,8 @@ import {
   SEARCH_DOCS_INPUT_SCHEMA,
   runSearchDocsTool,
 } from "@buildinternet/uploads/mcp";
-import {
-  AppError,
-  InsufficientScopeError,
-  NotFoundError,
-  RateLimitedError,
-  ValidationError,
-} from "@uploads/errors";
-import { attachmentCommentTarget, assertDeleteAllowed } from "@uploads/api/delete-auth";
+import { AppError, NotFoundError, RateLimitedError, ValidationError } from "@uploads/errors";
+import { attachmentCommentTarget } from "@uploads/api/delete-auth";
 import { unstageGithubFiles } from "@uploads/api/github-unstage";
 import { postManagedComment, type PostCommentResult } from "@uploads/api/github-comment-service";
 import {
@@ -88,10 +82,8 @@ import {
 } from "@uploads/api/github-attach-service";
 import {
   getFileMetadata,
-  getMetadataForKeys,
   listFacets,
   META_MAX_KEYS,
-  setFileMetadata,
   validateMetadataEntries,
   validateMetadataFilters,
 } from "@uploads/api/file-metadata";
@@ -116,28 +108,10 @@ import {
   pullTitle,
   repoBoundToWorkspace,
 } from "@uploads/api/github-pull-context";
-import {
-  addExternalReference,
-  addGalleryItem,
-  createGallery,
-  findGalleriesByReference,
-  getGallery,
-  listGalleryItems,
-} from "@uploads/api/galleries";
-import {
-  encodeGalleryCursor,
-  gallerySummary,
-  hydrateOwnerGallery,
-  referenceDto,
-  unwrapMutation,
-} from "@uploads/api/gallery-service";
-import { createFeed, getFeed } from "@uploads/api/feeds";
-import { hydrateOwnerFeed, unwrapFeedMutation } from "@uploads/api/feed-service";
 import { parseExternalReference } from "@uploads/api/external-references";
 import { publicUrl, storage, storageConfig } from "@uploads/api/storage";
 import {
   badKey,
-  deleteObject,
   finalizeUploadKey,
   listObjects,
   putObject,
@@ -157,19 +131,8 @@ import { reconcileWorkspaceUsage } from "@uploads/api/reconcile";
 import { purgeExpiredObjects } from "@uploads/api/retention";
 import { getWorkspaceUsage } from "@uploads/api/usage";
 import type { FileScope, WorkspaceRecord } from "@uploads/api/workspace";
-import {
-  HOLD_AREA_KEY,
-  parseHoldArea,
-  projectHold,
-  storedHoldReason,
-} from "@uploads/api/upload-hold";
-import { contentHashesForKeys } from "@uploads/api/content-hash";
-import { effectiveHold, listHeldKeys } from "@uploads/api/upload-hold-read";
-import {
-  approveUpload,
-  approverLabel,
-  attachmentTargetFor,
-} from "@uploads/api/upload-hold-service";
+import { projectHold } from "@uploads/api/upload-hold";
+import { effectiveHold } from "@uploads/api/upload-hold-read";
 import { activityReadTools } from "./activity-tools";
 import { recentStagedBranches } from "@uploads/api/staged-scopes";
 import { stagedMediaReadTools } from "./staged-media-tools";
@@ -192,6 +155,7 @@ import {
   type FileInput,
 } from "./file-uploads";
 import { withWorkspaceRouting } from "./workspace-routing";
+import { keyPath, workspaceApi } from "./api-client";
 
 export interface RemoteToolContext {
   env: Env;
@@ -226,6 +190,12 @@ export interface RemoteToolContext {
   waitUntil?: (promise: Promise<unknown>) => void;
   /** Sends a stored file to uploads-api to classify (`classifierHandoff`). */
   classifierHandoff?: ClassifierHandoff;
+  /**
+   * The caller's bearer credential, forwarded to uploads-api by tools that
+   * write through it (`api-client.ts`). Absent on the ticketed upload path,
+   * which runs `put` without a bearer.
+   */
+  bearer?: string;
   /**
    * List `put`'s `file` argument (MCP File Uploads extension, `file-uploads.ts`).
    * Set only when the request may come from a client that declared it.
@@ -520,6 +490,12 @@ export function runTicketedPut(
 function createRemoteToolkit(ctx: RemoteToolContext) {
   const { env, workspace, workspaceName } = ctx;
   const mintingUserId = mintingUserIdOf(ctx.uploaderIdentity);
+  const api = workspaceApi({
+    api: env.API,
+    bearer: ctx.bearer,
+    workspaceName,
+    resourceMetadataUrl: ctx.resourceMetadataUrl,
+  });
 
   function requireScope(scope: FileScope): void {
     // Authorization failure, not a usage error — no (USAGE) suffix in the tool result.
@@ -591,58 +567,24 @@ function createRemoteToolkit(ctx: RemoteToolContext) {
     return value;
   }
 
-  /** Key format + object existence (shared by get_metadata / set_metadata). */
-  async function requireExistingObjectKey(args: Record<string, unknown>): Promise<string> {
-    const key = requiredString(args, "key");
-    if (badKey(key)) usage("invalid key");
-    const store = await storage(env, workspace);
-    if (!(await store.exists(key))) throw new NotFoundError("object not found");
-    return key;
-  }
-
   /** Held files, optionally on one PR/issue or under one prefix (`list_held`, `approve`). */
-  async function heldFiles(target?: GhTarget, prefix = "") {
-    const keys = (await listHeldKeys(env, workspaceName)).filter((key) => key.startsWith(prefix));
-    const [meta, hashes] = await Promise.all([
-      getMetadataForKeys(env.DB, workspaceName, keys, {
-        metaKeys: [HOLD_AREA_KEY, "ai.secret", "ai.pii", "gh.repo"],
-      }),
-      contentHashesForKeys(env.DB, workspaceName, keys),
-    ]);
-    return keys.flatMap((key) => {
-      const row = meta.get(key) ?? {};
-      if (target) {
-        // Private-prefix keys don't name their repo; `attachmentTargetFor` reads `gh.repo`.
-        const on = attachmentTargetFor(key, row);
-        if (
-          !on ||
-          on.repo !== target.repo.toLowerCase() ||
-          on.kind !== target.kind ||
-          on.num !== target.num
-        ) {
-          return [];
-        }
-      }
-      return [
-        {
-          key,
-          reason: storedHoldReason(row) ?? "flagged",
-          area: parseHoldArea(row[HOLD_AREA_KEY]) ?? null,
-          sha: hashes.get(key) ?? null,
-        },
-      ];
+  async function heldFiles(target?: GhTarget, prefix?: string) {
+    const page = await api<{
+      items: { key: string; reason: string | null; area: unknown; sha: string | null }[];
+    }>("/files/held", {
+      query: {
+        prefix,
+        repo: target?.repo,
+        pr: target?.kind === "pull" ? target.num : undefined,
+        issue: target?.kind === "issues" ? target.num : undefined,
+      },
     });
-  }
-
-  async function ownerGallery(id: string) {
-    const record = await getGallery(env.DB, workspaceName, id);
-    if (!record) throw new Error("gallery not found");
-    return hydrateOwnerGallery(
-      env,
-      workspace,
-      record,
-      await listGalleryItems(env.DB, workspaceName, id),
-    );
+    return page.items.map(({ key, reason, area, sha }) => ({
+      key,
+      reason: reason ?? "flagged",
+      area: area ?? null,
+      sha: sha ?? null,
+    }));
   }
 
   /**
@@ -1258,16 +1200,12 @@ function createRemoteToolkit(ctx: RemoteToolContext) {
         additionalProperties: false,
       },
       async handler(args) {
-        requireScope("files:write");
-        await requireWriteBudget();
-        const result = unwrapMutation(
-          await createGallery(env.DB, {
-            workspace: workspaceName,
+        return api("/galleries", {
+          body: {
             title: requiredString(args, "title"),
             description: optString(args, "description"),
-          }),
-        );
-        return ownerGallery(result.value.id);
+          },
+        });
       },
     },
     {
@@ -1286,8 +1224,7 @@ function createRemoteToolkit(ctx: RemoteToolContext) {
         additionalProperties: false,
       },
       async handler(args) {
-        requireScope("files:read");
-        return ownerGallery(requiredString(args, "galleryId"));
+        return api(`/galleries/${encodeURIComponent(requiredString(args, "galleryId"))}`);
       },
     },
     {
@@ -1312,52 +1249,19 @@ function createRemoteToolkit(ctx: RemoteToolContext) {
         additionalProperties: false,
       },
       async handler(args) {
-        requireScope("files:write");
-        await requireWriteBudget();
-        const id = requiredString(args, "galleryId");
+        const id = encodeURIComponent(requiredString(args, "galleryId"));
         const objectKey = requiredString(args, "objectKey");
         if (badKey(objectKey)) usage("invalid key");
-        const gallery = await getGallery(env.DB, workspaceName, id);
-        if (!gallery) throw new Error("gallery not found");
-        const existing = (await listGalleryItems(env.DB, workspaceName, id)).find(
-          (item) => item.object_key === objectKey,
-        );
-        if (existing) {
-          const item = (await ownerGallery(id)).items.find((entry) => entry.id === existing.id);
-          if (!item) throw new Error("gallery item not found");
-          return item;
-        }
-        try {
-          const [store, config] = await Promise.all([
-            storage(env, workspace),
-            storageConfig(env, workspace),
-          ]);
-          if (!(await store.exists(objectKey))) throw new Error("object not found");
-          if (publicUrl(config, objectKey) === null) throw new Error("object has no public URL");
-        } catch (err) {
-          if (
-            err instanceof Error &&
-            ["object not found", "object has no public URL"].includes(err.message)
-          ) {
-            throw err;
-          }
-          // Typed storage errors (storage_misconfigured, storage_credentials_unreadable,
-          // …) carry a caller-useful message already — pass them through rather
-          // than flattening into a generic message that loses the code.
-          if (err instanceof AppError) throw err;
-          throw new Error("gallery storage unavailable", { cause: err });
-        }
-        const result = unwrapMutation(
-          await addGalleryItem(env.DB, workspaceName, id, {
+        // The API adds against the version the caller saw; this tool reads it first.
+        const gallery = await api<{ version: number }>(`/galleries/${id}`);
+        return api(`/galleries/${id}/items`, {
+          body: {
             expectedVersion: gallery.version,
             objectKey,
             caption: optString(args, "caption"),
             altText: optString(args, "altText"),
-          }),
-        );
-        const item = (await ownerGallery(id)).items.find((entry) => entry.id === result.value.id);
-        if (!item) throw new Error("gallery item not found");
-        return item;
+          },
+        });
       },
     },
     {
@@ -1384,20 +1288,17 @@ function createRemoteToolkit(ctx: RemoteToolContext) {
         additionalProperties: false,
       },
       async handler(args) {
-        requireScope("files:write");
-        await requireWriteBudget();
-        const id = requiredString(args, "galleryId");
-        const gallery = await getGallery(env.DB, workspaceName, id);
-        if (!gallery) throw new Error("gallery not found");
+        const id = encodeURIComponent(requiredString(args, "galleryId"));
         const parsed = parseExternalReference(args.provider, args.coordinate);
         if (!parsed.ok) usage(parsed.message);
-        const result = unwrapMutation(
-          await addExternalReference(env.DB, workspaceName, id, {
+        const gallery = await api<{ version: number }>(`/galleries/${id}`);
+        return api(`/galleries/${id}/external-references`, {
+          body: {
             expectedVersion: gallery.version,
-            ...parsed.value,
-          }),
-        );
-        return referenceDto(result.value);
+            provider: args.provider,
+            coordinate: args.coordinate,
+          },
+        });
       },
     },
     {
@@ -1427,21 +1328,15 @@ function createRemoteToolkit(ctx: RemoteToolContext) {
         additionalProperties: false,
       },
       async handler(args) {
-        requireScope("files:read");
         const parsed = parseExternalReference(args.provider, args.coordinate);
         if (!parsed.ok) usage(parsed.message);
-        const page = await findGalleriesByReference(
-          env.DB,
-          workspaceName,
-          parsed.value.normalizedKey,
-          {
+        return api("/galleries/by-reference", {
+          query: {
+            provider: String(args.provider),
+            coordinate: String(args.coordinate),
             limit: optPosInt(args, "limit"),
           },
-        );
-        return {
-          galleries: page.galleries.map((gallery) => gallerySummary(env, gallery)),
-          nextCursor: page.nextCursor ? encodeGalleryCursor(page.nextCursor) : null,
-        };
+        });
       },
     },
     {
@@ -1482,8 +1377,6 @@ function createRemoteToolkit(ctx: RemoteToolContext) {
         additionalProperties: false,
       },
       async handler(args) {
-        requireScope("files:write");
-        await requireWriteBudget();
         const github = optString(args, "github");
         const repoArg = optString(args, "repo");
         const pr = optPosInt(args, "pr");
@@ -1511,18 +1404,7 @@ function createRemoteToolkit(ctx: RemoteToolContext) {
             kind = "issue";
           }
         }
-        const result = unwrapFeedMutation(
-          await createFeed(env.DB, {
-            workspace: workspaceName,
-            repo,
-            path: optString(args, "path"),
-            number,
-            kind,
-          }),
-        );
-        const record = await getFeed(env.DB, workspaceName, result.value.id);
-        if (!record) throw new Error("feed not found");
-        return hydrateOwnerFeed(env, workspace, record);
+        return api("/feeds", { body: { repo, path: optString(args, "path"), number, kind } });
       },
     },
     {
@@ -1541,10 +1423,7 @@ function createRemoteToolkit(ctx: RemoteToolContext) {
         additionalProperties: false,
       },
       async handler(args) {
-        requireScope("files:read");
-        const record = await getFeed(env.DB, workspaceName, requiredString(args, "feedId"));
-        if (!record) throw new Error("feed not found");
-        return hydrateOwnerFeed(env, workspace, record);
+        return api(`/feeds/${encodeURIComponent(requiredString(args, "feedId"))}`);
       },
     },
     {
@@ -1891,28 +1770,13 @@ function createRemoteToolkit(ctx: RemoteToolContext) {
         if (badKey(key)) throw new ValidationError("invalid key", { code: "invalid_key" });
         const attachment =
           /^gh\/(?:[^/]+\/[^/]+|private\/[0-9a-f]{32})\/(?:pull|issues)\/[1-9][0-9]*\//.test(key);
-        const metadata =
-          attachment || !ctx.authScopes.includes("files:delete")
-            ? await getFileMetadata(env.DB, workspaceName, key)
-            : undefined;
-        try {
-          await assertDeleteAllowed({
-            db: env.DB,
-            workspaceName,
-            key,
-            scopes: ctx.authScopes,
-            identity: ctx.uploaderIdentity,
-            metadata,
-          });
-        } catch (err) {
-          if (err instanceof InsufficientScopeError) {
-            throw insufficientScopeError(ctx.resourceMetadataUrl, "files:delete");
-          }
-          throw err;
-        }
-        await requireWriteBudget();
+        // Read before the delete: a private-prefix key names its repo only in `gh.repo`.
+        const metadata = attachment ? await getFileMetadata(env.DB, workspaceName, key) : undefined;
+        // The API decides who may delete (`assertDeleteAllowed`) and rate-limits.
+        const result = await api<Record<string, unknown>>(`/files/${keyPath(key)}`, {
+          method: "DELETE",
+        });
         const target = attachmentCommentTarget(key, metadata ?? {});
-        const result = await deleteObject(env, workspace, key, workspaceName);
         if (!target) return result;
         const flag = target.kind === "pull" ? "--pr" : "--issue";
         const commentHint = `uploads comment ${flag} ${target.num}`;
@@ -2157,7 +2021,6 @@ function createRemoteToolkit(ctx: RemoteToolContext) {
         examples: [{ pr: 12, repo: "acme/web" }],
       },
       async handler(args) {
-        requireScope("files:read");
         return { items: await heldFiles(ghTargetFromArgs(args), optString(args, "prefix")) };
       },
     },
@@ -2180,14 +2043,15 @@ function createRemoteToolkit(ctx: RemoteToolContext) {
         examples: [{ keys: ["gh/acme/web/pull/12/settings.png"] }, { pr: 12, repo: "acme/web" }],
       },
       async handler(args) {
-        requireScope("files:write");
         const keys = optStringArray(args, "keys") ?? [];
         const target = ghTargetFromArgs(args);
         if (keys.length > 0 && target) usage("pass keys or pr/issue, not both");
         if (keys.length === 0 && !target) usage("approve requires keys or pr/issue");
         for (const key of keys) if (badKey(key)) usage(`invalid key: ${key}`);
-        await requireWriteBudget();
-        const listed = await heldFiles(target);
+        // Listing needs files:read. With explicit keys a write-only caller
+        // skips it and approves without the content-hash guard.
+        const listed =
+          target || ctx.authScopes.includes("files:read") ? await heldFiles(target) : [];
         const byKey = new Map(listed.map((file) => [file.key, file]));
         const toApprove = target
           ? listed
@@ -2195,10 +2059,12 @@ function createRemoteToolkit(ctx: RemoteToolContext) {
               const sha = byKey.get(key)?.sha;
               return { key, reason: undefined, sha: typeof sha === "string" ? sha : undefined };
             });
-        const by = await approverLabel(env, ctx.uploaderIdentity);
         const files = [];
         for (const { key, reason, sha } of toApprove) {
-          const result = await approveUpload(env, workspace, workspaceName, key, by, sha);
+          const result = await api<{ approved: boolean }>("/files/approve", {
+            method: "POST",
+            query: { key, expected_sha: sha ?? undefined },
+          });
           files.push({
             key,
             action: result.approved ? "approved" : "not_held",
@@ -2234,17 +2100,19 @@ function createRemoteToolkit(ctx: RemoteToolContext) {
         examples: [{ key: "screenshots/settings.png", set: { path: "/settings", state: "after" } }],
       },
       async handler(args) {
-        requireScope("files:write");
-        await requireWriteBudget();
         const set = optStringRecord(args, "set");
         const del = optStringArray(args, "delete");
         if ((!set || Object.keys(set).length === 0) && (!del || del.length === 0)) {
           usage("set_metadata requires set and/or delete");
         }
-        const key = await requireExistingObjectKey(args);
-        return {
-          metadata: await setFileMetadata(env.DB, workspaceName, key, set ?? {}, del ?? []),
-        };
+        const key = requiredString(args, "key");
+        if (badKey(key)) usage("invalid key");
+        // The API also re-renders the managed PR comment when a caption,
+        // screen, path, or state changes on an attachment.
+        return api(`/files/${keyPath(key)}`, {
+          method: "PATCH",
+          body: { set: set ?? {}, delete: del ?? [] },
+        });
       },
     },
     {

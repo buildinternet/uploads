@@ -1,8 +1,8 @@
 /**
- * uploads-mcp relays a caller's OAuth access token to uploads-api over its
- * `API` service binding (host `api.internal`). `dualWorkspaceAuth` verifies
- * that token itself (signature, issuer, MCP audience, workspace claim) and
- * refuses a JWT on any other host.
+ * uploads-mcp relays a caller's OAuth access token, or a `sign_upload_url`
+ * ticket, to uploads-api over its `API` service binding (host
+ * `api.internal`). `dualWorkspaceAuth` verifies either itself and refuses
+ * both on any other host.
  */
 import { Hono } from "hono";
 import { exportJWK, generateKeyPair, SignJWT, type JWK } from "jose";
@@ -10,10 +10,12 @@ import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { type DualAuthVars, dualWorkspaceAuth } from "../src/dual-workspace-auth";
 import { respondError } from "../src/error-response";
 import { MCP_OAUTH_AUDIENCES, resetOAuthJwksCacheForTests } from "../src/oauth-jwt";
+import { signUploadTicket, type UploadTicketClaims } from "../src/upload-ticket";
 import { type WorkspaceRecord } from "../src/workspace";
 import { UsageFakeD1 } from "./usage-fake-d1";
 
 const WS = "acme";
+const SECRETS_KEY = "test-workspace-secrets-key";
 const ISSUER = "https://uploads.sh/api/auth";
 
 let keys: Awaited<ReturnType<typeof generateKeyPair>>;
@@ -52,6 +54,7 @@ const record: WorkspaceRecord = {
 function makeEnv(): Env {
   return {
     WEB_ORIGIN: "https://uploads.sh",
+    WORKSPACE_SECRETS_KEY: SECRETS_KEY,
     DB: new UsageFakeD1(),
     REGISTRY: { get: async (key: string) => (key === `ws:${WS}` ? record : null) },
     AUTH: {
@@ -83,17 +86,19 @@ async function token(
     .sign(opts.key ?? keys.privateKey);
 }
 
+const whoami = (c: import("hono").Context<DualAuthVars>) =>
+  c.json({
+    workspace: c.get("workspaceName"),
+    scopes: c.get("authScopes"),
+    source: c.get("authSource"),
+    principal: c.get("authPrincipal"),
+    identity: c.get("uploaderIdentity"),
+  });
+
 const app = new Hono<DualAuthVars>()
   .onError((err, c) => respondError(c, err))
-  .get("/:workspace/whoami", dualWorkspaceAuth(), (c) =>
-    c.json({
-      workspace: c.get("workspaceName"),
-      scopes: c.get("authScopes"),
-      source: c.get("authSource"),
-      principal: c.get("authPrincipal"),
-      identity: c.get("uploaderIdentity"),
-    }),
-  );
+  .get("/:workspace/whoami", dualWorkspaceAuth(), whoami)
+  .on(["GET", "PUT"], "/v1/workspaces/:workspace/files/:key{.+}", dualWorkspaceAuth(), whoami);
 
 function call(jwt: string, host = "api.internal", workspace = WS): Promise<Response> {
   return Promise.resolve(
@@ -140,6 +145,78 @@ describe("dualWorkspaceAuth: relayed hosted-MCP OAuth tokens", () => {
 
   it("refuses a token signed by another key", async () => {
     const res = await call(await token({}, { key: otherKeys.privateKey }));
+    expect(res.status).toBe(401);
+  });
+});
+
+describe("dualWorkspaceAuth: relayed upload tickets", () => {
+  async function ticket(claims: Partial<UploadTicketClaims> = {}, key = SECRETS_KEY) {
+    const signed = await signUploadTicket(
+      { WORKSPACE_SECRETS_KEY: key },
+      {
+        ws: WS,
+        who: { kind: "user", userId: "user-1" },
+        args: { filename: "shot.png" },
+        maxBytes: 1024,
+        ...claims,
+      },
+    );
+    return signed.ticket;
+  }
+
+  function callTicket(
+    value: string,
+    host = "api.internal",
+    workspace = WS,
+    method = "PUT",
+  ): Promise<Response> {
+    return Promise.resolve(
+      app.fetch(
+        new Request(`https://${host}/v1/workspaces/${workspace}/files/shots/a.png`, {
+          method,
+          headers: { Authorization: `Ticket ${value}` },
+        }),
+        makeEnv(),
+      ),
+    );
+  }
+
+  it("acts as the minting credential, with files:write when the ticket lists no scopes", async () => {
+    const res = await callTicket(await ticket());
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      workspace: WS,
+      scopes: ["files:write"],
+      source: "ticket",
+      principal: "ticket-user:user-1",
+      identity: { kind: "user", userId: "user-1" },
+    });
+  });
+
+  it("carries the ticket's scopes but never files:delete", async () => {
+    const res = await callTicket(
+      await ticket({ scopes: ["files:read", "files:write", "files:delete"] }),
+    );
+    expect(await res.json()).toMatchObject({ scopes: ["files:read", "files:write"] });
+  });
+
+  it("refuses a ticket on the public host", async () => {
+    const res = await callTicket(await ticket(), "api.uploads.sh");
+    expect(res.status).toBe(401);
+  });
+
+  it("refuses a ticket on a route other than the upload's", async () => {
+    const res = await callTicket(await ticket(), "api.internal", WS, "GET");
+    expect(res.status).toBe(401);
+  });
+
+  it("refuses a ticket for another workspace", async () => {
+    const res = await callTicket(await ticket({ ws: "other" }));
+    expect(res.status).toBe(401);
+  });
+
+  it("refuses a ticket signed with another key", async () => {
+    const res = await callTicket(await ticket({}, "some-other-key"));
     expect(res.status).toBe(401);
   });
 });

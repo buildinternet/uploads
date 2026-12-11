@@ -6,8 +6,9 @@ import {
 } from "./workspace";
 import { type D1Queryable } from "./db-session";
 
-export const FILE_SCOPES = ["files:read", "files:write", "files:delete"] as const;
-export type FileScope = (typeof FILE_SCOPES)[number];
+import { FILE_SCOPES, type FileScope } from "./file-scopes";
+
+export { FILE_SCOPES, type FileScope };
 
 // Operator/admin scopes for session-minted tokens (issue #257). Never granted
 // by default — only when explicitly requested by a session user holding the
