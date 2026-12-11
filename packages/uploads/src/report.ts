@@ -55,6 +55,11 @@ export interface ReportPayload {
 export interface SubmitReportOptions {
   apiUrl?: string;
   fetchImpl?: typeof fetch;
+  /**
+   * The signed-in token, sent as a bearer so the report names your workspace
+   * and account. Omit to send it anonymously.
+   */
+  token?: string;
 }
 
 export type ValidateMessageResult = { ok: true; message: string } | { ok: false; error: string };
@@ -184,6 +189,7 @@ export async function submitReport(
       headers: {
         "content-type": "application/json",
         "user-agent": `uploads-cli/${payload.cliVersion}`,
+        ...(opts.token ? { authorization: `Bearer ${opts.token}` } : {}),
       },
       body: JSON.stringify(payload),
       signal: controller.signal,
@@ -215,6 +221,23 @@ export async function submitReport(
     return { ok: false, error: msg };
   } finally {
     clearTimeout(t);
+  }
+}
+
+/**
+ * The token a report is sent with: the signed-in one, unless the sender asked
+ * for an anonymous report. A config that can't be read sends it anonymously
+ * rather than failing the report.
+ */
+export function reportToken(
+  resolve: () => { token: string },
+  anonymous: boolean,
+): string | undefined {
+  if (anonymous) return undefined;
+  try {
+    return resolve().token || undefined;
+  } catch {
+    return undefined;
   }
 }
 

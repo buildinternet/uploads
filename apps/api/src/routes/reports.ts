@@ -7,6 +7,12 @@
  * which only a service binding can send). Only those requests may set
  * `workspace` / `userId`, and they are rate-limited per workspace rather than
  * per IP, since every relayed request shares the MCP worker's address.
+ *
+ * The CLI sends its token as a bearer when it's signed in, so a report names
+ * the sender like the hosted MCP's do: the token's workspace and the user who
+ * minted it. A bearer that doesn't resolve is ignored, not refused, so a
+ * stale login never blocks a report. Operators read and triage reports with
+ * the operator MCP server (apps/ops).
  */
 import {
   InternalError,
@@ -35,6 +41,7 @@ import {
   stripControl,
 } from "../cli-intake";
 import type { WorkspaceVars } from "../workspace";
+import { findActiveTokenByHash } from "../auth-db";
 import { dbFor } from "../db-session";
 import { notifyReport } from "../report-email";
 import { INTERNAL_API_HOST } from "./internal-slack";
@@ -65,6 +72,10 @@ reports.post("/", async (c) => {
   if (!c.env.DB) {
     throw new ServiceUnavailableError("report storage unavailable");
   }
+
+  const sender = internal
+    ? { workspace: relayWorkspace, userId: relayUserId }
+    : await bearerSender(c.env, c.req.header("authorization"));
 
   const body = await readJsonObjectBody(c.req.raw, MAX_REPORT_BODY_BYTES);
 
@@ -154,8 +165,8 @@ reports.post("/", async (c) => {
         attachmentKey,
         attachmentFilename,
         attachmentBytes,
-        relayWorkspace,
-        relayUserId,
+        sender.workspace,
+        sender.userId,
         followUpOk === null ? null : followUpOk ? 1 : 0,
       )
       .run();
@@ -208,8 +219,8 @@ reports.post("/", async (c) => {
     surface,
     contact,
     followUpOk,
-    workspace: relayWorkspace,
-    userId: relayUserId,
+    workspace: sender.workspace,
+    userId: sender.userId,
     command: sanitizeString(body.command, MAX_COMMAND),
     cliVersion: sanitizeString(body.cliVersion, MAX_VERSION),
     hasAttachment: Boolean(attachmentKey),
@@ -223,3 +234,18 @@ reports.post("/", async (c) => {
 
   return c.json({ ok: true, id, hasAttachment: Boolean(attachmentKey) }, 202);
 });
+
+/** The workspace and minting user of a CLI bearer token, or nulls when there's none or it doesn't resolve. */
+async function bearerSender(
+  env: Env,
+  authorization: string | undefined,
+): Promise<{ workspace: string | null; userId: string | null }> {
+  const token = authorization?.match(/^Bearer +(\S+)$/i)?.[1];
+  if (!token) return { workspace: null, userId: null };
+  try {
+    const record = await findActiveTokenByHash(dbFor(env), token);
+    return { workspace: record?.workspace ?? null, userId: record?.minting_user_id ?? null };
+  } catch {
+    return { workspace: null, userId: null };
+  }
+}

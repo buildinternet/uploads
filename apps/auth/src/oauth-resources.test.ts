@@ -34,6 +34,7 @@ describe("oauthResources", () => {
       "https://agents.uploads.sh",
       "https://mcp.uploads.sh/mcp",
       "https://mcp.uploads.sh",
+      "https://agents.uploads.sh/ops",
     ]);
   });
 });

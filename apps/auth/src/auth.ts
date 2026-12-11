@@ -196,7 +196,44 @@ export function mcpResourceAndOrigin(resource: string): string[] {
  * is bound to it.
  */
 export function oauthResources(): string[] {
-  return [...new Set(MCP_RESOURCE_IDENTIFIERS.flatMap(mcpResourceAndOrigin))];
+  return [
+    ...new Set([...MCP_RESOURCE_IDENTIFIERS.flatMap(mcpResourceAndOrigin), ...OPS_RESOURCES]),
+  ];
+}
+
+/**
+ * The operator MCP server (apps/ops). Only platform admins get a token for
+ * it ({@link opsAccessTokenClaims}), and apps/ops checks the role again on
+ * every call. No origin form: the bare origin names the public server. Keep
+ * in lockstep with apps/ops's `MCP_URL`.
+ */
+export const OPS_RESOURCES = ["https://agents.uploads.sh/ops"] as const;
+
+/**
+ * Refuses an operator-server token to anyone who isn't a platform admin, on
+ * issue and on refresh. Returns true when the token is for that server, so
+ * the caller adds no workspace claims to it.
+ */
+export async function isOpsTokenFor(
+  db: ReturnType<typeof drizzle<typeof schema>>,
+  userId: string | undefined,
+  resources: readonly string[] | undefined,
+): Promise<boolean> {
+  if (!resources?.some((r) => (OPS_RESOURCES as readonly string[]).includes(r))) return false;
+  const row = userId
+    ? await db
+        .select({ role: schema.user.role, banned: schema.user.banned })
+        .from(schema.user)
+        .where(eq(schema.user.id, userId))
+        .get()
+    : undefined;
+  if (!row || row.banned || !hasAdminRole(row.role)) {
+    throw new APIError("FORBIDDEN", {
+      error: "access_denied",
+      error_description: "Only uploads.sh operators can connect to the operator server.",
+    });
+  }
+  return true;
 }
 
 /**
@@ -1039,10 +1076,14 @@ function buildAuth(
         // A `ws:<slug>` referenceId the user still belongs to overrides the
         // oldest-membership default. Zero memberships still issue a token
         // (`workspace: null`); the MCP worker answers 403.
-        customAccessTokenClaims: async ({ user, referenceId, scopes }) =>
-          scopes.some((scope) => (OAUTH_SCOPES as readonly string[]).includes(scope))
+        // An operator-server token (apps/ops) is refused to non-admins and
+        // carries no workspace claims: it reads across workspaces.
+        customAccessTokenClaims: async ({ user, referenceId, scopes, resources }) => {
+          if (await isOpsTokenFor(db, user?.id, resources)) return {};
+          return scopes.some((scope) => (OAUTH_SCOPES as readonly string[]).includes(scope))
             ? applyWorkspaceChoice(await resolveWorkspaceClaims(db, user?.id), referenceId)
-            : {},
+            : {};
+        },
       }),
       // Client ID Metadata Documents: an HTTPS-URL `client_id` pointing at a
       // metadata document. DCR stays enabled alongside. Resolved clients are

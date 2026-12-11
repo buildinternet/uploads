@@ -100,6 +100,7 @@ import {
   parseReportType,
   REPORT_TYPES,
   submitReport,
+  reportToken,
   validateReportMessage,
 } from "../report.js";
 import { resolveApiUrl } from "../config.js";
@@ -2105,6 +2106,7 @@ export function createUploadsMcpTools(opts: {
         "Send an explicit diagnostic report to the uploads team (message + optional text log). " +
         "Only call this when the user asked to submit feedback, a bug report, or error logs — " +
         "never automatically. Do not include tokens, secrets, or private file contents. " +
+        "When signed in, the report names the workspace and account; set anonymous to leave them out. " +
         "Same as `uploads report`.",
       inputSchema: {
         type: "object",
@@ -2142,6 +2144,11 @@ export function createUploadsMcpTools(opts: {
           attachmentFilename: {
             type: "string",
             description: "Filename label for attachmentText (default: trace.txt).",
+          },
+          anonymous: {
+            type: "boolean",
+            description:
+              "Optional: true to leave out the signed-in workspace and account (default: included).",
           },
         },
         required: ["message"],
@@ -2183,7 +2190,16 @@ export function createUploadsMcpTools(opts: {
         });
 
         const apiUrl = resolveApiUrl(globals);
-        const result = await submitReport(payload, { apiUrl });
+        const token = reportToken(
+          () =>
+            resolveConfig({
+              token: globals.token,
+              envFile: globals.envFile,
+              requireToken: false,
+            }),
+          args.anonymous === true,
+        );
+        const result = await submitReport(payload, { apiUrl, token });
         if (!result.ok) usage(`couldn't send report: ${result.error}`);
         return {
           ok: true,

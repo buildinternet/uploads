@@ -22,6 +22,7 @@
     "@uploads/errors",
     "@uploads/mcp",
     "@uploads/observability",
+    "@uploads/ops",
     "@uploads/read-gate",
     "@uploads/slack",
     "@uploads/storage",

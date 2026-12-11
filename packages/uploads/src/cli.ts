@@ -396,7 +396,11 @@ async function runCliCommand(argv: string[]): Promise<number> {
         code = await runTelemetry(cmdArgs, { json, apiUrl }, showHelp);
         break;
       case "report":
-        code = await runReport(cmdArgs, { json, apiUrl }, showHelp);
+        code = await runReport(
+          cmdArgs,
+          { json, apiUrl, token: parsed.globals.token, envFile: parsed.globals.envFile },
+          showHelp,
+        );
         break;
       case "mcp":
         code = await runMcp(cmdArgs, { globals: parsed.globals }, showHelp);

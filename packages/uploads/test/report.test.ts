@@ -8,6 +8,7 @@ import {
   loadReportAttachment,
   MAX_REPORT_ATTACHMENT_BYTES,
   parseReportType,
+  reportToken,
   submitReport,
   validateReportMessage,
 } from "../src/report.js";
@@ -108,5 +109,33 @@ describe("buildReportPayload / submitReport", () => {
       },
     );
     expect(result).toEqual({ ok: true, id: "rpt_abc", hasAttachment: false });
+  });
+
+  it("sends the signed-in token as a bearer, and nothing when anonymous", async () => {
+    const seen: Array<string | null> = [];
+    const fetchImpl = async (_input: string | URL | Request, init?: RequestInit) => {
+      seen.push(new Headers(init?.headers).get("authorization"));
+      return new Response(JSON.stringify({ ok: true, id: "rpt_x" }), { status: 202 });
+    };
+    const payload = buildReportPayload("something broke during put", {}, { version: "0.10.0" });
+    await submitReport(payload, { apiUrl: "https://api.example.test", fetchImpl, token: "up_a_b" });
+    await submitReport(payload, { apiUrl: "https://api.example.test", fetchImpl });
+    expect(seen).toEqual(["Bearer up_a_b", null]);
+  });
+});
+
+describe("reportToken", () => {
+  it("uses the signed-in token unless the report is anonymous", () => {
+    expect(reportToken(() => ({ token: "up_a_b" }), false)).toBe("up_a_b");
+    expect(reportToken(() => ({ token: "up_a_b" }), true)).toBeUndefined();
+    expect(reportToken(() => ({ token: "" }), false)).toBeUndefined();
+  });
+
+  it("sends anonymously when the config can't be read", () => {
+    expect(
+      reportToken(() => {
+        throw new Error("bad env file");
+      }, false),
+    ).toBeUndefined();
   });
 });

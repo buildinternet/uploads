@@ -3,6 +3,9 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
+  "exports": {
+    "./oauth": "./src/oauth.ts"
+  },
   "scripts": {
     "predev": "pnpm --filter @buildinternet/uploads run build && pnpm run build:ui",
     "dev": "wrangler dev",

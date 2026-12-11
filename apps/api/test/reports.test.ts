@@ -8,7 +8,21 @@ import { MAX_ATTACHMENT_BYTES } from "../src/routes/reports";
 const MIGRATION = [
   "migrations/20260715120000_uploads_cli_observability.sql",
   "migrations/20261119120000_report_context.sql",
+  "migrations/20261211120000_report_review_status.sql",
 ];
+
+const WITH_TOKENS = [
+  ...MIGRATION,
+  "migrations/20260710120000_auth.sql",
+  "migrations/20260712230000_token_minting_user.sql",
+  "migrations/20260817180000_token_last_used.sql",
+  "migrations/20260925120000_workspace_service_tokens.sql",
+];
+
+async function sha256Hex(value: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
 
 function fakeR2() {
   const objects = new Map<string, Uint8Array>();
@@ -283,6 +297,50 @@ describe("POST /v1/reports", () => {
       expect(pick(pubId)).toEqual({ workspace: null, user_id: null });
       expect(pick(relayId)).toEqual({ workspace: "acme", user_id: "user-1" });
       expect(limiterKeys).toEqual(["cli-report:unknown", "mcp-report:acme"]);
+    } finally {
+      sqlite.close();
+    }
+  });
+
+  it("names the sender from a CLI bearer token, and ignores one that doesn't resolve", async () => {
+    const sqlite = new SqliteD1(WITH_TOKENS);
+    try {
+      sqlite.db
+        .prepare(
+          "INSERT INTO auth_tokens (id, workspace, token_hash, scopes, minting_user_id, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+        )
+        .run(
+          "tok-1",
+          "acme",
+          await sha256Hex("up_acme_secret"),
+          "files:read",
+          "user-7",
+          "2026-12-01T00:00:00Z",
+        );
+      const send = (authorization: string) =>
+        app.request(
+          "http://localhost/v1/reports",
+          {
+            method: "POST",
+            headers: { "content-type": "application/json", authorization },
+            body: JSON.stringify({ message: "report from a signed-in CLI", surface: "cli" }),
+          },
+          env({ db: database(sqlite) }),
+        );
+      const signedIn = await send("Bearer up_acme_secret");
+      const stale = await send("Bearer up_acme_revoked");
+      expect(signedIn.status).toBe(202);
+      expect(stale.status).toBe(202);
+      const pick = async (res: Response) =>
+        sqlite.db
+          .prepare("SELECT workspace, user_id, status FROM uploads_cli_reports WHERE id = ?")
+          .get(((await res.json()) as { id: string }).id);
+      expect(await pick(signedIn)).toEqual({
+        workspace: "acme",
+        user_id: "user-7",
+        status: "open",
+      });
+      expect(await pick(stale)).toEqual({ workspace: null, user_id: null, status: "open" });
     } finally {
       sqlite.close();
     }
