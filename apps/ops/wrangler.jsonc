@@ -1,0 +1,56 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // The operator MCP server, https://agents.uploads.sh/ops, for uploads.sh
+  // platform admins only (README.md). Operators sign in with the same OAuth as
+  // the public server, for this server's own resource; uploads-auth issues
+  // that token to admins only, and this worker checks the role in D1 again on
+  // every call. No secrets.
+  "name": "uploads-ops",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-07-06",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": false,
+  "preview_urls": false,
+  "vars": {
+    // This server's URL, the resource its tokens are issued for. Must match
+    // OPS_RESOURCES in apps/auth/src/auth.ts.
+    "MCP_URL": "https://agents.uploads.sh/ops",
+    // The OAuth issuer is `${AUTH_ORIGIN}/api/auth`, as for uploads-mcp.
+    "AUTH_ORIGIN": "https://uploads.sh",
+  },
+  // Paths on the agent subdomain, like uploads-slack's /slack/*. A route on
+  // agents.uploads.sh runs before uploads-mcp's Custom Domain, so only these
+  // paths reach this worker and the public server never holds operator code.
+  // Exact paths, no wildcard: a wildcard would also take workspace-pinned
+  // public URLs like /ops-team/mcp away from uploads-mcp.
+  "routes": [
+    { "pattern": "agents.uploads.sh/ops", "zone_name": "uploads.sh" },
+    {
+      "pattern": "agents.uploads.sh/.well-known/oauth-protected-resource/ops",
+      "zone_name": "uploads.sh",
+    },
+  ],
+  "observability": {
+    "enabled": true,
+    "head_sampling_rate": 1,
+    "traces": { "enabled": true },
+    "issues": { "enabled": true },
+  },
+  "upload_source_maps": true,
+  // Shared with uploads-api; migrations are managed from apps/api.
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "uploads-production",
+      "database_id": "5f73946b-edd5-414c-856c-8f9bd3c644ba",
+    },
+  ],
+  // Fetches the authorization server's JWKS directly, as uploads-mcp does
+  // (apps/mcp/src/oauth.ts jwksFetcherFor).
+  "services": [{ "binding": "AUTH", "service": "uploads-auth" }],
+  // Per operator: plenty for an agent, low enough that one can't hammer D1.
+  // namespace_id is account-wide; apps/api uses 1001-1007, apps/auth 1008-1011.
+  "ratelimits": [
+    { "name": "LIMITER", "namespace_id": "1012", "simple": { "limit": 60, "period": 60 } },
+  ],
+}

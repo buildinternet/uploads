@@ -55,6 +55,12 @@ export interface ReportPayload {
 export interface SubmitReportOptions {
   apiUrl?: string;
   fetchImpl?: typeof fetch;
+  /**
+   * The signed-in token, sent as a bearer so the report names your workspace
+   * and account. Sent only when the report goes to https://api.uploads.sh;
+   * other destinations get an anonymous report. Omit to send it anonymously.
+   */
+  token?: string;
 }
 
 export type ValidateMessageResult = { ok: true; message: string } | { ok: false; error: string };
@@ -170,11 +176,15 @@ export type SubmitReportResult =
   | { ok: true; id: string; hasAttachment: boolean }
   | { ok: false; error: string };
 
+function reportBase(apiUrl?: string): string {
+  return (apiUrl ?? process.env.UPLOADS_API_URL ?? DEFAULT_API_URL).replace(/\/$/, "");
+}
+
 export async function submitReport(
   payload: ReportPayload,
   opts: SubmitReportOptions = {},
 ): Promise<SubmitReportResult> {
-  const base = (opts.apiUrl ?? process.env.UPLOADS_API_URL ?? DEFAULT_API_URL).replace(/\/$/, "");
+  const base = reportBase(opts.apiUrl);
   const controller = new AbortController();
   const t = setTimeout(() => controller.abort(), POST_TIMEOUT_MS);
   const fetchImpl = opts.fetchImpl ?? fetch;
@@ -184,6 +194,9 @@ export async function submitReport(
       headers: {
         "content-type": "application/json",
         "user-agent": `uploads-cli/${payload.cliVersion}`,
+        ...(opts.token && reportSendsToken(opts.apiUrl)
+          ? { authorization: `Bearer ${opts.token}` }
+          : {}),
       },
       body: JSON.stringify(payload),
       signal: controller.signal,
@@ -215,6 +228,36 @@ export async function submitReport(
     return { ok: false, error: msg };
   } finally {
     clearTimeout(t);
+  }
+}
+
+/**
+ * The saved token only ever goes to the official report origin. A report sent
+ * to a custom API URL goes without it, so a stray UPLOADS_API_URL or --api-url
+ * never receives the credential.
+ */
+export function reportSendsToken(apiUrl?: string): boolean {
+  try {
+    return new URL(reportBase(apiUrl)).origin === new URL(DEFAULT_API_URL).origin;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The token a report is sent with: the signed-in one, unless the sender asked
+ * for an anonymous report. A config that can't be read sends it anonymously
+ * rather than failing the report.
+ */
+export function reportToken(
+  resolve: () => { token: string },
+  anonymous: boolean,
+): string | undefined {
+  if (anonymous) return undefined;
+  try {
+    return resolve().token || undefined;
+  } catch {
+    return undefined;
   }
 }
 

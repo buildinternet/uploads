@@ -1159,7 +1159,9 @@ uploads --api-url http://localhost:8787 doctor
 - **Reports:** only when the user asks — `uploads report "what broke"` or
   `--file ./trace.log`. Never auto-send logs. MCP tool: `report` (hosted MCP:
   `feedback`). Add `--contact` and `--follow-up` only if the user agrees to be
-  contacted. Also the way to ask for a repo binding to be reassigned.
+  contacted. When signed in, a report names the workspace and account; pass
+  `--anonymous` to leave them out. Also the way to ask for a repo binding to be
+  reassigned.
 - **MCP:** `uploads mcp` (stdio) mirrors CLI tools; hosted MCP at
   `https://agents.uploads.sh/mcp` — the one to reach for when an agent has no
   local filesystem or git checkout to shell out from (send base64 content,

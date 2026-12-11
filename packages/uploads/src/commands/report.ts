@@ -4,6 +4,7 @@
 import { createInterface } from "node:readline/promises";
 import { flagBool, flagString, parseCommandArgs, UsageError } from "../cli-args.js";
 import { writeCommandHelp } from "../cli-style.js";
+import { resolveConfig } from "../config.js";
 import { writeJson } from "../io.js";
 import {
   attachmentFromText,
@@ -13,6 +14,8 @@ import {
   MAX_REPORT_MESSAGE,
   parseReportType,
   reportFallbackHint,
+  reportSendsToken,
+  reportToken,
   REPORT_TYPES,
   submitReport,
   validateReportMessage,
@@ -20,7 +23,9 @@ import {
 
 const REPORT_HELP = `uploads report [message] — send a diagnostic report (explicit opt-in)
 
-Nothing is sent unless you run this (or the MCP report tool).
+Nothing is sent unless you run this (or the MCP report tool). When you're
+signed in, the report names your workspace and account so we can follow up;
+pass --anonymous to leave them out.
 
 Options:
   --file <path>         Attach a text log/trace (max 256 KiB)
@@ -29,6 +34,7 @@ Options:
   --follow-up           OK to contact you for more details (--no-follow-up: please don't)
   --command <name>      Command that failed (e.g. put) — no args/paths
   --error-code <code>   Optional UploadsError code (e.g. KEY_POLICY)
+  --anonymous           Don't name your workspace or account
   --dry-run             Print the payload without sending
   --json                JSON on stdout
 
@@ -62,7 +68,7 @@ async function readStdinBounded(maxBytes: number): Promise<{ text: string; excee
 
 export async function runReport(
   args: string[],
-  opts: { json?: boolean; apiUrl?: string } = {},
+  opts: { json?: boolean; apiUrl?: string; token?: string; envFile?: string } = {},
   help = false,
 ): Promise<number> {
   // Pulled out before parsing so `--follow-up "message"` can't swallow the
@@ -158,9 +164,15 @@ export async function runReport(
     attachment,
   });
 
+  const token = reportToken(
+    () => resolveConfig({ token: opts.token, envFile: opts.envFile, requireToken: false }),
+    flagBool(parsed.flags, "--anonymous"),
+  );
+
   if (dryRun) {
     const preview = {
       ...payload,
+      signedIn: Boolean(token) && reportSendsToken(opts.apiUrl),
       attachment: payload.attachment
         ? {
             filename: payload.attachment.filename,
@@ -175,7 +187,7 @@ export async function runReport(
     return 0;
   }
 
-  const result = await submitReport(payload, { apiUrl: opts.apiUrl });
+  const result = await submitReport(payload, { apiUrl: opts.apiUrl, token });
   if (result.ok) {
     if (json) {
       await writeJson({ ok: true, id: result.id, hasAttachment: result.hasAttachment });
