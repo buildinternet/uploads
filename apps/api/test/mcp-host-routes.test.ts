@@ -152,6 +152,15 @@ describe("mcp/file-slots", () => {
     }
     expect(kv.store.has(`mcpfile:${WS}:s1`)).toBe(false);
   });
+
+  it("caps a slot result in bytes, not characters", async () => {
+    const res = await request(`/v1/workspaces/${WS}/mcp/file-slots/s1`, {
+      method: "PUT",
+      headers: { Authorization: await ticket("s1") },
+      body: JSON.stringify("中".repeat(100_000)),
+    });
+    expect(res.status).toBe(400);
+  });
 });
 
 describe("POST mcp/events", () => {

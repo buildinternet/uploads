@@ -1307,13 +1307,14 @@ export async function listObjects(
       const result = await store.list({
         prefix: opts.prefix,
         delimiter: opts.delimiter,
-        limit: limit - kept.length,
+        // Folder prefixes count toward the page too.
+        limit: limit - kept.length - (prefixes?.length ?? 0),
         cursor,
       });
       if (result.prefixes) prefixes = [...(prefixes ?? []), ...result.prefixes];
       kept.push(...result.items.filter((item) => !item.key.startsWith(INTERNAL_KEY_PREFIX)));
       cursor = result.cursor ?? undefined;
-      if (!cursor || kept.length >= limit) break;
+      if (!cursor || kept.length + (prefixes?.length ?? 0) >= limit) break;
     }
     const shared = isSharedLane(cfg);
     return {

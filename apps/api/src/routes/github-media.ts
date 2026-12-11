@@ -76,6 +76,22 @@ export async function githubMediaHandler(c: Context<WorkspaceVars>) {
 }
 
 /**
+ * A branch name to look up on GitHub. Looser than `validateBranch`, which
+ * guards what is stored as staging metadata: any non-empty name without
+ * control characters, so `feature/é` can still find its PR.
+ */
+function lookupBranch(raw: string | undefined): string {
+  if (
+    !raw ||
+    raw.length > 255 ||
+    [...raw].some((ch) => ch.charCodeAt(0) < 0x20 || ch === "\u007f")
+  ) {
+    throw new ValidationError("branch is required", { code: "invalid_branch" });
+  }
+  return raw;
+}
+
+/**
  * GitHub context for `put`'s auto-attach and `resolve_media_context`. With
  * `branch=`, the one open same-repository PR for it (`null` when none or
  * ambiguous); with `pr=`, that PR. `title` is the PR's title when found.
@@ -85,7 +101,7 @@ export async function githubMediaHandler(c: Context<WorkspaceVars>) {
 export async function githubPullContextHandler(c: Context<WorkspaceVars>) {
   const repo = repoParam(c);
   const explicit = prParam(c.req.query("pr"));
-  const branch = explicit === undefined ? validateBranch(c.req.query("branch")) : undefined;
+  const branch = explicit === undefined ? lookupBranch(c.req.query("branch")) : undefined;
   if (!(await repoBoundToWorkspace(c.env, repo, c.get("workspaceName")))) {
     return c.json({ linked: false, pr: null, title: null });
   }

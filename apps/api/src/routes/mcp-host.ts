@@ -112,10 +112,11 @@ async function putSlotHandler(c: Context<DualAuthVars>) {
     ? await verifyUploadTicket(c.env, authorization.slice("Ticket ".length))
     : null;
   if (!claims || claims.slot !== slot) throw new NotFoundError();
-  const body = await c.req.text();
-  if (body.length > SLOT_MAX_BYTES) {
-    throw new ValidationError("slot result too large", { code: "slot_too_large" });
-  }
+  const tooLarge = () => new ValidationError("slot result too large", { code: "slot_too_large" });
+  if (Number(c.req.header("Content-Length") ?? 0) > SLOT_MAX_BYTES) throw tooLarge();
+  const bytes = await c.req.arrayBuffer();
+  if (bytes.byteLength > SLOT_MAX_BYTES) throw tooLarge();
+  const body = new TextDecoder().decode(bytes);
   try {
     JSON.parse(body);
   } catch {
