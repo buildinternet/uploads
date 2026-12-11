@@ -60,6 +60,7 @@ import {
   requestMayUseFiles,
 } from "./file-uploads";
 import {
+  MCP_OAUTH_AUDIENCES,
   invalidTokenChallenge,
   isJwtShaped,
   jwksFetcherFor,
@@ -79,13 +80,9 @@ import type { EventsPrincipal } from "@uploads/api/mcp-events";
  * origin into authorize `resource=` (RFC 8707); the AS mints `aud` from
  * that. Mirrored into the AS's `oauthResources()` list — keep both in
  * lockstep. A JWT minted against any of these works on either route.
+ * uploads-api reads the same list to accept relayed tokens.
  */
-const OAUTH_AUDIENCES = [
-  "https://agents.uploads.sh/mcp",
-  "https://agents.uploads.sh",
-  "https://mcp.uploads.sh/mcp",
-  "https://mcp.uploads.sh",
-];
+const OAUTH_AUDIENCES = MCP_OAUTH_AUDIENCES;
 
 /**
  * The JSON Schema validator for `createMcpServer`'s tool registration. Built
