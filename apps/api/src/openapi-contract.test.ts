@@ -87,6 +87,10 @@ const INTERNAL_PREFIXES: Record<string, string> = {
   [`${WS}/github/status`]: "CLI GitHub plumbing",
   [`${WS}/github/titles`]: "CLI GitHub plumbing",
   [`${WS}/github/unstage`]: "hosted MCP GitHub plumbing",
+  [`${WS}/github/media`]: "hosted MCP GitHub plumbing",
+  [`${WS}/github/open-pull`]: "hosted MCP GitHub plumbing",
+  [`${WS}/github/staged-scopes`]: "hosted MCP GitHub plumbing",
+  [`${WS}/github/staged-branches`]: "hosted MCP GitHub plumbing",
   "/public/github/avatars": "avatar proxy for the web app",
 };
 

@@ -97,6 +97,13 @@ import {
   githubPrivatePrefixRotateHandler,
 } from "./github-private-prefix";
 import { githubUnstageHandler } from "./github-unstage";
+import {
+  githubMediaHandler,
+  githubOpenPullHandler,
+  githubStagedBranchesHandler,
+  githubStagedScopesHandler,
+} from "./github-media";
+import { heavyReadRateLimit } from "../read-limits";
 import { githubBranchRenameHandler } from "./github-branch-rename";
 import { githubPromoteHandler } from "./github-promote";
 import { dbFor } from "../db-session";
@@ -156,6 +163,7 @@ function scoped(scope: Parameters<typeof requireScope>[0]): MiddlewareHandler<Du
   return requireScope(scope) as unknown as MiddlewareHandler<DualAuthVars>;
 }
 const rateLimited = writeRateLimit as unknown as MiddlewareHandler<DualAuthVars>;
+const heavyRead = heavyReadRateLimit as unknown as MiddlewareHandler<DualAuthVars>;
 const adminForSession = requireSessionAdmin();
 
 /**
@@ -324,6 +332,35 @@ export const workspaceGithub = new Hono<DualAuthVars>()
     scoped("files:write"),
     requireToken,
     githubBranchRenameHandler as unknown as MiddlewareHandler<DualAuthVars>,
+  )
+  // Staged/attached media reads for the hosted MCP's media tools.
+  .get(
+    "/:workspace/github/media",
+    dualWorkspaceAuth(),
+    heavyRead,
+    scoped("files:read"),
+    githubMediaHandler as unknown as MiddlewareHandler<DualAuthVars>,
+  )
+  .get(
+    "/:workspace/github/open-pull",
+    dualWorkspaceAuth(),
+    heavyRead,
+    scoped("files:read"),
+    githubOpenPullHandler as unknown as MiddlewareHandler<DualAuthVars>,
+  )
+  .get(
+    "/:workspace/github/staged-scopes",
+    dualWorkspaceAuth(),
+    heavyRead,
+    scoped("files:read"),
+    githubStagedScopesHandler as unknown as MiddlewareHandler<DualAuthVars>,
+  )
+  .get(
+    "/:workspace/github/staged-branches",
+    dualWorkspaceAuth(),
+    heavyRead,
+    scoped("files:read"),
+    githubStagedBranchesHandler as unknown as MiddlewareHandler<DualAuthVars>,
   )
   .post(
     "/:workspace/github/unstage",
