@@ -901,10 +901,10 @@
   {
     "name": "comment",
     "title": "Sync attachments comment",
-    "description": "Refresh the managed attachments comment on a GitHub PR or issue without re-uploading. Use after deleting media. Requires `repo` and exactly one of `pr`/`issue`. `held` counts files there held for review; see `list_held`.",
+    "description": "Refresh the managed attachments comment on a GitHub PR or issue without re-uploading. Use after deleting media. Requires `repo` and exactly one of `pr`/`issue`. Needs files:write. `held` counts files there held for review; see `list_held`.",
     "access": "destructive",
     "scopes": [
-      "files:read"
+      "files:write"
     ],
     "params": [
       {

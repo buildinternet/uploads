@@ -7,6 +7,7 @@
  * upload, and `.uploads.yml` shaping the posted body (issue #536).
  */
 import { beforeAll, describe, expect, it } from "vitest";
+import { bindApi } from "./bind-api";
 import app from "../src/index";
 import { sha256Hex, type WorkspaceRecord } from "@uploads/api/workspace";
 import { attachmentsMarker } from "@uploads/api/github-comment-render";
@@ -230,6 +231,7 @@ async function makeEnv(
     GITHUB_CACHE: githubCache,
     ...GITHUB_APP_CFG_ENV,
   } as unknown as Env;
+  bindApi(env);
   return { env, bucket, links, githubCache };
 }
 
@@ -782,11 +784,13 @@ describe("hosted comment tool (issue #392 stretch)", () => {
     ]);
   });
 
-  it("requires files:read scope", async () => {
-    const { env } = await makeEnv({ boundTo: WS, scopes: ["files:write"] });
+  it("requires files:write scope, as uploads-api's comment route does", async () => {
+    const { env } = await makeEnv({ boundTo: WS, scopes: ["files:read"] });
     const result = await callTool(env, "comment", { repo: "acme/widgets", pr: 12 });
     expect(result.isError).toBe(true);
-    expect(result.content).toEqual([{ type: "text", text: expect.stringContaining("files:read") }]);
+    expect(result.content).toEqual([
+      { type: "text", text: expect.stringContaining("files:write") },
+    ]);
   });
 
   it("rewrites an existing comment to the empty state once every attachment is gone", async () => {

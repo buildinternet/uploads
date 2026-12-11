@@ -8,6 +8,7 @@
  * at all).
  */
 import { beforeAll, describe, expect, it } from "vitest";
+import { bindApi } from "./bind-api";
 import app from "../src/index";
 import { sha256Hex, type WorkspaceRecord } from "@uploads/api/workspace";
 import { FakeR2Bucket } from "@uploads/storage/test/fake-r2";
@@ -230,6 +231,7 @@ async function makeEnv(
     GITHUB_CACHE: githubCache,
     ...(opts.appConfigured === false ? {} : GITHUB_APP_CFG_ENV),
   } as unknown as Env;
+  bindApi(env);
   return { env, links, prefixes };
 }
 

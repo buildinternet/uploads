@@ -70,20 +70,13 @@ import {
 } from "@buildinternet/uploads/mcp";
 import { AppError, NotFoundError, RateLimitedError, ValidationError } from "@uploads/errors";
 import { attachmentCommentTarget } from "@uploads/api/delete-auth";
-import { unstageGithubFiles } from "@uploads/api/github-unstage";
-import { postManagedComment, type PostCommentResult } from "@uploads/api/github-comment-service";
-import {
-  postPromoteBranchAttachments,
-  type PromoteResult,
-} from "@uploads/api/github-promote-service";
-import {
-  postAttachExisting,
-  type AttachExistingResponse,
-} from "@uploads/api/github-attach-service";
+import type { UnstageResult } from "@uploads/api/github-unstage";
+import type { PostCommentResult } from "@uploads/api/github-comment-service";
+import type { PromoteResult } from "@uploads/api/github-promote-service";
+import type { AttachExistingResponse } from "@uploads/api/github-attach-service";
 import {
   getFileMetadata,
   listFacets,
-  META_MAX_KEYS,
   validateMetadataEntries,
   validateMetadataFilters,
 } from "@uploads/api/file-metadata";
@@ -92,17 +85,8 @@ import {
   normalizeSearchName,
   searchFilesByNameAndMeta,
 } from "@uploads/api/file-search";
-import {
-  mintingUserIdOf,
-  type UploaderIdentity,
-  withUploaderTags,
-} from "@uploads/api/uploader-identity";
-import {
-  deriveRepoBinding,
-  findRepoLink,
-  resolveGhKeyContext,
-  type GhKeyMode,
-} from "@uploads/api/github-repo-binding";
+import { mintingUserIdOf, type UploaderIdentity } from "@uploads/api/uploader-identity";
+import { deriveRepoBinding, findRepoLink, type GhKeyMode } from "@uploads/api/github-repo-binding";
 import {
   findOpenPullForBranch,
   pullTitle,
@@ -115,10 +99,8 @@ import {
   finalizeUploadKey,
   listObjects,
   putObject,
-  type ClassifierHandoff,
   type StreamedBody,
 } from "@uploads/api/files";
-import { activeContentAllowed } from "@uploads/api/active-content";
 import {
   allowWrite,
   contentTypeFromKey,
@@ -184,18 +166,11 @@ export interface RemoteToolContext {
    */
   uploaderIdentity: UploaderIdentity;
   /**
-   * The request's `executionCtx.waitUntil`, so classification can finish
-   * after the tool answers (issue #1148). Absent skips classification.
+   * The `Authorization` value tools send to uploads-api (`api-client.ts`):
+   * `Bearer <the caller's credential>`, or `Ticket <upload ticket>` on the
+   * ticketed upload path, which has no bearer.
    */
-  waitUntil?: (promise: Promise<unknown>) => void;
-  /** Sends a stored file to uploads-api to classify (`classifierHandoff`). */
-  classifierHandoff?: ClassifierHandoff;
-  /**
-   * The caller's bearer credential, forwarded to uploads-api by tools that
-   * write through it (`api-client.ts`). Absent on the ticketed upload path,
-   * which runs `put` without a bearer.
-   */
-  bearer?: string;
+  apiAuthorization?: string;
   /**
    * List `put`'s `file` argument (MCP File Uploads extension, `file-uploads.ts`).
    * Set only when the request may come from a client that declared it.
@@ -492,7 +467,7 @@ function createRemoteToolkit(ctx: RemoteToolContext) {
   const mintingUserId = mintingUserIdOf(ctx.uploaderIdentity);
   const api = workspaceApi({
     api: env.API,
-    bearer: ctx.bearer,
+    authorization: ctx.apiAuthorization,
     workspaceName,
     resourceMetadataUrl: ctx.resourceMetadataUrl,
   });
@@ -512,6 +487,23 @@ function createRemoteToolkit(ctx: RemoteToolContext) {
   }
 
   /**
+   * The managed attachments comment through uploads-api's comment route,
+   * which renders it with the repo's `.uploads.yml` (issue #536). The route's
+   * CLI-only `issueArtifacts` flag is dropped.
+   */
+  async function postComment(
+    target: GhTarget,
+    opts: { resync?: boolean } = {},
+  ): Promise<PostCommentResult> {
+    const { issueArtifacts: _issueArtifacts, ...comment } = await api<
+      PostCommentResult & { issueArtifacts?: boolean }
+    >("/github/comment", {
+      body: { repo: target.repo, kind: target.kind, num: target.num, resync: opts.resync === true },
+    });
+    return comment;
+  }
+
+  /**
    * Best-effort managed-comment sync after a successful `put` (issue #392),
    * reusing the REST route's in-process service (so a repo's `.uploads.yml`
    * applies the same way as on the bot path; issue #536). A comment failure
@@ -524,13 +516,7 @@ function createRemoteToolkit(ctx: RemoteToolContext) {
     target: GhTarget,
   ): Promise<{ comment?: PostCommentResult; commentError?: string }> {
     try {
-      const comment = await postManagedComment(
-        env,
-        workspace,
-        workspaceName,
-        mintingUserId,
-        target,
-      );
+      const comment = await postComment(target);
       return { comment };
     } catch (err) {
       return { commentError: err instanceof Error ? err.message : String(err) };
@@ -548,13 +534,9 @@ function createRemoteToolkit(ctx: RemoteToolContext) {
     branch: string,
   ): Promise<{ promotion?: PromoteResult; promoteError?: string }> {
     try {
-      const promotion = await postPromoteBranchAttachments(
-        env,
-        workspace,
-        workspaceName,
-        mintingUserId,
-        { repo, num, branch },
-      );
+      const promotion = await api<PromoteResult>("/github/promote", {
+        body: { repo, num, branch },
+      });
       return { promotion };
     } catch (err) {
       return { promoteError: err instanceof Error ? err.message : String(err) };
@@ -666,10 +648,7 @@ function createRemoteToolkit(ctx: RemoteToolContext) {
     const validateOnly = upload !== undefined && "validateOnly" in upload;
     const ticketBytes = upload !== undefined && "bytes" in upload ? upload.bytes : undefined;
     const syncComment = upload !== undefined && "bytes" in upload && upload.syncComment === true;
-    // One limiter hit per tool call, single or batch — the batch's cost
-    // ceiling is bounded by MAX_PUT_FILES instead. A ticketed upload is
-    // charged on its PUT, not when the URL is signed.
-    if (!validateOnly) await requireWriteBudget();
+    // uploads-api rate-limits each file's PUT, as it does the CLI's.
     const contentBase64 = optString(args, "contentBase64");
     const contentUrl = optString(args, "contentUrl");
     let filename = optString(args, "filename");
@@ -802,63 +781,50 @@ function createRemoteToolkit(ctx: RemoteToolContext) {
         ? Math.min(general, maxBytesForContentType(limits, claimed))
         : general;
     };
-    // Uploader attribution (#345): server tags after caller pairs so they
-    // can't be spoofed; drop if they'd exceed the key cap.
-    // Service tokens (#1026) attribute to their label.
-    if (metadata && !validateOnly) {
-      metadata = await withUploaderTags(env, metadata, ctx.uploaderIdentity, META_MAX_KEYS);
-    }
+    // uploads-api adds the uploader tags (#345) to whatever metadata is sent.
     const alt = optString(args, "alt");
     const width = optPosInt(args, "width");
     // Strict overwrite (issue #174) only on non-gh/ keys.
     const replaceArg = optBool(args, "replace") === true;
-    // Every hosted MCP client can approve a hold with the `approve` tool on
-    // this same server, whatever app or version is connecting, so a flagged
-    // upload is held here as it is for the CLI (`clientCanApprove`).
-    const classify = {
-      waitUntil: ctx.waitUntil,
-      enforceHold: true,
-      classifierHandoff: ctx.classifierHandoff,
-    };
-    const putOpts =
-      metadata !== undefined || replaceArg
-        ? { metadata, replace: replaceArg, surface: "mcp" as const, ...classify }
-        : { surface: "mcp" as const, ...classify };
-
-    // Resolved at most once per tool call and shared by every file in a
-    // batch (same memo shape as `resolveGhPrefixOnce` below): the gate is
-    // a workspace-level answer — a Flagship evaluation plus a KV read —
-    // so a 20-SVG batch shouldn't pay for it 20 times. Never resolved at
-    // all unless some file actually claims a gated type.
-    let activeContentPromise: Promise<boolean> | undefined;
-    function activeContentOnce(): Promise<boolean> {
-      activeContentPromise ??= activeContentAllowed(env, workspace);
-      return activeContentPromise;
-    }
-
     /**
-     * `putObject` options for one file: the shared bag, plus the
-     * active-content gate result when this file's name claims one of the
-     * gated SVG/XML types (issue #929). Any other name leaves the gate
-     * unresolved — `putObject` wouldn't consult it either.
+     * One file through uploads-api's `PUT files/:key`, as the caller. The
+     * `mcp` surface tells the API every hosted MCP client can approve a hold
+     * (the `approve` tool), so a flagged upload is held. Metadata goes as
+     * `X-Uploads-Meta-*` headers, as the CLI sends it; none leaves the stored
+     * metadata alone.
      */
-    async function putOptsForFile(name: string) {
-      const claimed = contentTypeFromKey(name);
-      if (claimed === undefined || !isGatedContentType(claimed)) return putOpts;
-      return { ...putOpts, activeContent: await activeContentOnce() };
+    async function putViaApi(key: string, bytes: Uint8Array | StreamedBody) {
+      const { workspace: _workspace, ...result } = await api<
+        Awaited<ReturnType<typeof putObject>> & { workspace: string }
+      >(`/files/${keyPath(key)}`, {
+        method: "PUT",
+        query: replaceArg ? { replace: 1 } : undefined,
+        headers: {
+          "X-Uploads-Surface": "mcp",
+          ...Object.fromEntries(
+            Object.entries(metadata ?? {}).map(([name, value]) => [
+              `X-Uploads-Meta-${name}`,
+              value,
+            ]),
+          ),
+        },
+        raw: bytes,
+      });
+      return result;
     }
 
     // Resolved once per tool call, cached across every file in a batch
-    // (issue #631) — `resolveGhKeyContext` itself is fail-open (any
-    // failure degrades to `{ mode: "plain" }`), so this never blocks an
-    // upload; it just avoids resolving it once per file.
+    // (issue #631). Fail-open, as the CLI is: any failure degrades to
+    // `{ mode: "plain" }`, so this never blocks an upload.
     let ghPrefixPromise: Promise<GhKeyMode> | undefined;
     function resolveGhPrefixOnce(req: {
       repo: string;
       branch?: string;
       target?: { kind: "pull" | "issues"; num: number };
     }): Promise<GhKeyMode> {
-      ghPrefixPromise ??= resolveGhKeyContext(env, workspaceName, mintingUserId, req);
+      ghPrefixPromise ??= api<GhKeyMode>("/github/private-prefix", { body: req }).catch(
+        (): GhKeyMode => ({ mode: "plain" }),
+      );
       return ghPrefixPromise;
     }
 
@@ -942,14 +908,7 @@ function createRemoteToolkit(ctx: RemoteToolContext) {
         | { ok: false; file: string; err: unknown };
       const slots: Slot[] = await mapBounded(items, PUT_CONCURRENCY, async (item, i) => {
         try {
-          const result = await putObject(
-            env,
-            workspace,
-            keys[i]!,
-            decoded[i]!,
-            workspaceName,
-            await putOptsForFile(item.filename),
-          );
+          const result = await putViaApi(keys[i]!, decoded[i]!);
           const markdown =
             result.url === null
               ? undefined
@@ -991,14 +950,7 @@ function createRemoteToolkit(ctx: RemoteToolContext) {
       ticketBytes ??
       (await bytesFromPutSource({ contentBase64, contentUrl }, maxBytesFor(filename)));
     const key = await resolveKey(filename!, bytes);
-    const result = await putObject(
-      env,
-      workspace,
-      key,
-      bytes,
-      workspaceName,
-      await putOptsForFile(filename!),
-    );
+    const result = await putViaApi(key, bytes);
     const markdown =
       result.url === null
         ? undefined
@@ -1732,7 +1684,6 @@ function createRemoteToolkit(ctx: RemoteToolContext) {
       },
       async handler(args) {
         requireScope("files:write");
-        await requireWriteBudget();
         const branch = branchFromArgs(args);
         const keys = optStringArray(args, "keys");
         const repo = optString(args, "repo");
@@ -1741,12 +1692,7 @@ function createRemoteToolkit(ctx: RemoteToolContext) {
         if ((!keys || keys.length === 0) && !branch) usage("branch or keys is required");
         if (branch && !repo) usage("repo is required with branch");
         if (repo && !validRepoGrammar(repo)) usage("repo must be owner/name");
-        return unstageGithubFiles(env, workspace, workspaceName, {
-          repo,
-          branch,
-          keys,
-          dryRun,
-        });
+        return api<UnstageResult>("/github/unstage", { body: { repo, branch, keys, dryRun } });
       },
     },
     {
@@ -1781,14 +1727,7 @@ function createRemoteToolkit(ctx: RemoteToolContext) {
         const flag = target.kind === "pull" ? "--pr" : "--issue";
         const commentHint = `uploads comment ${flag} ${target.num}`;
         try {
-          const comment = await postManagedComment(
-            env,
-            workspace,
-            workspaceName,
-            mintingUserId,
-            target,
-            { resync: true },
-          );
+          const comment = await postComment(target, { resync: true });
           if (comment.posted) return { ...result, commentRefreshed: true };
         } catch {
           // The object is already gone. The hint is the recovery.
@@ -1800,9 +1739,9 @@ function createRemoteToolkit(ctx: RemoteToolContext) {
       name: "comment",
       title: "Sync attachments comment",
       annotations: mcpDestroyPublic,
-      securitySchemes: mcpOAuthRead,
+      securitySchemes: mcpOAuthWrite,
       description:
-        "Refresh the managed attachments comment on a GitHub PR or issue without re-uploading. Use after deleting media. Requires `repo` and exactly one of `pr`/`issue`. `held` counts files there held for review; see `list_held`.",
+        "Refresh the managed attachments comment on a GitHub PR or issue without re-uploading. Use after deleting media. Requires `repo` and exactly one of `pr`/`issue`. Needs files:write. `held` counts files there held for review; see `list_held`.",
       inputSchema: {
         type: "object",
         properties: {
@@ -1821,20 +1760,14 @@ function createRemoteToolkit(ctx: RemoteToolContext) {
         examples: [{ repo: "acme/web", pr: 12 }],
       },
       async handler(args) {
-        // Reading the workspace's own objects/metadata/galleries to render the
-        // body is a files:read operation (mirrors the REST route + put
-        // --comment); no workspace bytes are written, but the App write it
-        // triggers is still rate-limited like the other mutating tools.
-        requireScope("files:read");
-        await requireWriteBudget();
+        // uploads-api's comment route is a write (issue #613), as the CLI's is.
+        requireScope("files:write");
         const target = ghTargetFromArgs(args);
         if (!target) usage("comment requires pr or issue");
         // Explicit resync (issue #480): hunt for the marker instead of
         // trusting the cached comment id, so a duplicate gets collapsed here
         // rather than waiting on a cache miss.
-        return postManagedComment(env, workspace, workspaceName, mintingUserId, target, {
-          resync: true,
-        });
+        return postComment(target, { resync: true });
       },
     },
     {
@@ -1887,7 +1820,6 @@ function createRemoteToolkit(ctx: RemoteToolContext) {
       },
       async handler(args) {
         requireScope("files:write");
-        await requireWriteBudget();
         const repo = requiredString(args, "repo");
         if (!validRepoGrammar(repo)) usage("repo must be owner/name");
         const pr = optPosInt(args, "pr");
@@ -1910,11 +1842,7 @@ function createRemoteToolkit(ctx: RemoteToolContext) {
         // Primary job — failures throw (isError), unlike put's best-effort promote.
         const promotion =
           branch !== undefined
-            ? await postPromoteBranchAttachments(env, workspace, workspaceName, mintingUserId, {
-                repo,
-                num: pr,
-                branch,
-              })
+            ? await api<PromoteResult>("/github/promote", { body: { repo, num: pr, branch } })
             : undefined;
 
         // Explicit keys (issue #702): each copy is independent — one bad
@@ -1931,10 +1859,8 @@ function createRemoteToolkit(ctx: RemoteToolContext) {
           for (const source of keys) {
             try {
               attached.push(
-                await postAttachExisting(env, workspace, workspaceName, mintingUserId, {
-                  source,
-                  target: { repo, kind: "pull", num: pr },
-                  move,
+                await api<AttachExistingResponse>("/github/attach", {
+                  body: { source, repo, pr, move },
                 }),
               );
             } catch (err) {
