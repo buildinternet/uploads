@@ -401,8 +401,12 @@ export type WorkspaceVars = {
     workspace: WorkspaceRecord;
     workspaceName: string;
     authScopes: FileScope[];
-    /** "session" is set only by `dualWorkspaceAuth` (see dual-workspace-auth.ts). */
-    authSource: "d1" | "legacy" | "session";
+    /**
+     * "session" and "oauth" are set only by `dualWorkspaceAuth` (see
+     * dual-workspace-auth.ts); "oauth" is a hosted-MCP access token relayed
+     * over the `API` service binding.
+     */
+    authSource: "d1" | "legacy" | "session" | "oauth";
     /** Stable opaque credential identity used to isolate idempotency keys. */
     authPrincipal: string;
     /**

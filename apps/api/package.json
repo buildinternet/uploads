@@ -6,6 +6,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./workspace": "./src/workspace.ts",
+    "./oauth-jwt": "./src/oauth-jwt.ts",
     "./client-activity": "./src/client-activity.ts",
     "./well-known": "./src/well-known.ts",
     "./storage": "./src/storage.ts",
@@ -78,6 +79,7 @@
     "aws4fetch": "^1.0.20",
     "clawpdf": "^0.3.2",
     "hono": "^4.13.22",
+    "jose": "^6.2.18",
     "mediabunny": "^1.50.9"
   },
   "devDependencies": {

@@ -15,6 +15,9 @@ import {
   type SessionUser,
   type SessionVars,
 } from "./session-auth";
+import { userClientPrincipal } from "./client-activity";
+import { MCP_OAUTH_AUDIENCES, isJwtShaped, jwksFetcherFor, verifyOAuthJwt } from "./oauth-jwt";
+import { INTERNAL_API_HOST } from "./routes/internal-slack";
 import { userUploaderIdentity } from "./uploader-identity";
 import {
   loadWorkspaceRecord,
@@ -90,6 +93,11 @@ export function dualWorkspaceAuth(): MiddlewareHandler<DualAuthVars> {
   return async (c, next) => {
     const authorization = c.req.header("Authorization");
     if (!hasPreresolvedSession(c.req.raw) && authorization?.startsWith("Bearer ")) {
+      const token = authorization.slice("Bearer ".length);
+      if (isJwtShaped(token) && new URL(c.req.url).hostname === INTERNAL_API_HOST) {
+        await relayedOAuthAuth(c, token);
+        return next();
+      }
       return workspaceAuth(c as unknown as Parameters<typeof workspaceAuth>[0], next);
     }
 
@@ -116,6 +124,43 @@ export function dualWorkspaceAuth(): MiddlewareHandler<DualAuthVars> {
     setIssueContext({ userId, workspace: name });
     await next();
   };
+}
+
+/**
+ * A hosted-MCP OAuth access token, relayed by uploads-mcp over its `API`
+ * service binding so a tool call runs the same route code as the CLI and
+ * web. Only host `api.internal` gets here, and only a service binding can
+ * send that host (see routes/internal-slack.ts), so a JWT sent to the public
+ * API is still refused by `workspaceAuth`.
+ *
+ * The token is verified here, not trusted from uploads-mcp: signature,
+ * issuer, and an MCP audience, the same checks uploads-mcp ran
+ * (apps/mcp/src/index.ts `oauthAuth`). The path workspace must be one the
+ * token lists. Any failure is a uniform 401.
+ */
+async function relayedOAuthAuth(c: Context<DualAuthVars>, token: string): Promise<void> {
+  // The issuer is `${AUTH_ORIGIN}/api/auth` in uploads-mcp; it is served
+  // same-origin on the web origin (#731), which is this worker's WEB_ORIGIN.
+  const origin = (c.env.WEB_ORIGIN || "https://uploads.sh").replace(/\/+$/, "");
+  const verified = await verifyOAuthJwt(token, {
+    issuer: `${origin}/api/auth`,
+    audience: MCP_OAUTH_AUDIENCES,
+    jwksFetcher: jwksFetcherFor(c.env),
+  });
+  const name = c.req.param("workspace");
+  if (!verified || !name || !verified.workspaces.includes(name)) throw new UnauthorizedError();
+  const record = await loadWorkspaceRecord(c.env, name);
+  if (!record) throw new UnauthorizedError();
+
+  const sub = typeof verified.raw.sub === "string" ? verified.raw.sub : null;
+  c.set("workspace", record);
+  c.set("workspaceName", name);
+  c.set("authScopes", verified.scopes);
+  c.set("authSource", "oauth");
+  c.set("authPrincipal", `oauth-user:${sub ?? "unknown"}`);
+  c.set("uploaderIdentity", userUploaderIdentity(sub));
+  if (sub) c.set("clientPrincipal", userClientPrincipal(sub));
+  setIssueContext({ userId: sub, workspace: name });
 }
 
 /**
