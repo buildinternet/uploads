@@ -17,7 +17,7 @@
  */
 import { createLocalJWKSet, jwtVerify, type JSONWebKeySet, type JWTPayload } from "jose";
 
-import { FILE_SCOPES, type FileScope } from "./auth-db";
+import { FILE_SCOPES, type FileScope } from "./file-scopes";
 
 export { FILE_SCOPES, type FileScope };
 
