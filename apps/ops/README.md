@@ -3,7 +3,7 @@
 The operator MCP server at `https://agents.uploads.sh/ops`. uploads.sh platform admins connect an agent to it to read and triage what people send with `uploads report`, the CLI's MCP `report` tool and the hosted MCP `feedback` tool.
 
 ```
-agent ──▶ uploads-ops (zone routes on agents.uploads.sh/ops*)
+agent ──▶ uploads-ops (zone routes on agents.uploads.sh/ops)
    │        verifies the token, reads user.role from D1 on every call
    │        reads and writes uploads_cli_reports in the shared D1
    │
@@ -12,7 +12,7 @@ agent ──▶ uploads-ops (zone routes on agents.uploads.sh/ops*)
 
 ## Hosting
 
-The worker has no custom domain. It owns two zone routes on `agents.uploads.sh`: `/ops*` and `/.well-known/oauth-protected-resource/ops*`. A route runs ahead of uploads-mcp's Custom Domain on the same host, as uploads-slack's `/slack/*` does, so only these paths reach this worker and the public server never holds operator code. The routes also match paths like `/opsfoo`; the worker answers 404 for those.
+The worker has no custom domain. It owns two exact zone routes on `agents.uploads.sh`: `/ops` and `/.well-known/oauth-protected-resource/ops`. A route runs ahead of uploads-mcp's Custom Domain on the same host, as uploads-slack's `/slack/*` does, so only these paths reach this worker and the public server never holds operator code. The routes have no wildcard, so workspace-pinned public URLs such as `/ops-team/mcp` still reach uploads-mcp.
 
 ## Signing in
 
@@ -35,7 +35,7 @@ Feedback lives in `uploads_cli_reports` (written by `apps/api/src/routes/reports
 
 ## Setup
 
-Add a Workers Builds trigger for `uploads-ops` (root directory `apps/ops`, deploy command `pnpm run deploy`), like the other workers. Deploy uploads-auth first, so the authorization server knows the ops resource.
+The Workers Builds trigger for `uploads-ops` runs `pnpm run deploy:ops` from the repository root on pushes to main that touch `apps/ops/**`, `apps/mcp/src/oauth.ts` or the root manifests. Deploy uploads-auth first, so the authorization server knows the ops resource.
 
 ## Local development
 

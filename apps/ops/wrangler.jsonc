@@ -21,11 +21,12 @@
   // Paths on the agent subdomain, like uploads-slack's /slack/*. A route on
   // agents.uploads.sh runs before uploads-mcp's Custom Domain, so only these
   // paths reach this worker and the public server never holds operator code.
-  // The routes also match /opsfoo; the worker answers 404 for those.
+  // Exact paths, no wildcard: a wildcard would also take workspace-pinned
+  // public URLs like /ops-team/mcp away from uploads-mcp.
   "routes": [
-    { "pattern": "agents.uploads.sh/ops*", "zone_name": "uploads.sh" },
+    { "pattern": "agents.uploads.sh/ops", "zone_name": "uploads.sh" },
     {
-      "pattern": "agents.uploads.sh/.well-known/oauth-protected-resource/ops*",
+      "pattern": "agents.uploads.sh/.well-known/oauth-protected-resource/ops",
       "zone_name": "uploads.sh",
     },
   ],
