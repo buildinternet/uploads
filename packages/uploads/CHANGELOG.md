@@ -1,5 +1,15 @@
 # @buildinternet/uploads
 
+## 0.65.0
+
+### Minor Changes
+
+- 146f7dc: `uploads report` and the `report` MCP tool now name your workspace and account when you're signed in, so the uploads.sh team can follow up on the report. Pass `--anonymous` (or `anonymous: true` to the tool) to send it without them.
+
+### Patch Changes
+
+- b00dde4: The `approve` MCP result schema allows `action: "failed"` with an `error`, so the hosted `approve` can report which files were approved when a later file's request fails.
+
 ## 0.64.2
 
 ### Patch Changes
