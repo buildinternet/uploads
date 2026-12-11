@@ -86,17 +86,19 @@ async function token(
     .sign(opts.key ?? keys.privateKey);
 }
 
+const whoami = (c: import("hono").Context<DualAuthVars>) =>
+  c.json({
+    workspace: c.get("workspaceName"),
+    scopes: c.get("authScopes"),
+    source: c.get("authSource"),
+    principal: c.get("authPrincipal"),
+    identity: c.get("uploaderIdentity"),
+  });
+
 const app = new Hono<DualAuthVars>()
   .onError((err, c) => respondError(c, err))
-  .get("/:workspace/whoami", dualWorkspaceAuth(), (c) =>
-    c.json({
-      workspace: c.get("workspaceName"),
-      scopes: c.get("authScopes"),
-      source: c.get("authSource"),
-      principal: c.get("authPrincipal"),
-      identity: c.get("uploaderIdentity"),
-    }),
-  );
+  .get("/:workspace/whoami", dualWorkspaceAuth(), whoami)
+  .on(["GET", "PUT"], "/v1/workspaces/:workspace/files/:key{.+}", dualWorkspaceAuth(), whoami);
 
 function call(jwt: string, host = "api.internal", workspace = WS): Promise<Response> {
   return Promise.resolve(
@@ -162,10 +164,16 @@ describe("dualWorkspaceAuth: relayed upload tickets", () => {
     return signed.ticket;
   }
 
-  function callTicket(value: string, host = "api.internal", workspace = WS): Promise<Response> {
+  function callTicket(
+    value: string,
+    host = "api.internal",
+    workspace = WS,
+    method = "PUT",
+  ): Promise<Response> {
     return Promise.resolve(
       app.fetch(
-        new Request(`https://${host}/${workspace}/whoami`, {
+        new Request(`https://${host}/v1/workspaces/${workspace}/files/shots/a.png`, {
+          method,
           headers: { Authorization: `Ticket ${value}` },
         }),
         makeEnv(),
@@ -194,6 +202,11 @@ describe("dualWorkspaceAuth: relayed upload tickets", () => {
 
   it("refuses a ticket on the public host", async () => {
     const res = await callTicket(await ticket(), "api.uploads.sh");
+    expect(res.status).toBe(401);
+  });
+
+  it("refuses a ticket on a route other than the upload's", async () => {
+    const res = await callTicket(await ticket(), "api.internal", WS, "GET");
     expect(res.status).toBe(401);
   });
 

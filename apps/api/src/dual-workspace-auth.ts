@@ -95,7 +95,7 @@ export function dualWorkspaceAuth(): MiddlewareHandler<DualAuthVars> {
     const authorization = c.req.header("Authorization");
     if (authorization?.startsWith("Ticket ")) {
       // Upload tickets are honored only from uploads-mcp's service binding.
-      if (new URL(c.req.url).hostname !== INTERNAL_API_HOST) throw new UnauthorizedError();
+      if (!ticketRoute(c.req.method, new URL(c.req.url))) throw new UnauthorizedError();
       await relayedTicketAuth(c, authorization.slice("Ticket ".length));
       return next();
     }
@@ -168,6 +168,22 @@ async function relayedOAuthAuth(c: Context<DualAuthVars>, token: string): Promis
   c.set("uploaderIdentity", userUploaderIdentity(sub));
   if (sub) c.set("clientPrincipal", userClientPrincipal(sub));
   setIssueContext({ userId: sub, workspace: name });
+}
+
+/**
+ * What a relayed upload ticket may call: the one upload (`PUT files/:key`)
+ * and the GitHub steps `put` takes around it (key resolution, promote, the
+ * managed comment). Anything else, or any host but `api.internal`, is
+ * refused.
+ */
+function ticketRoute(method: string, url: URL): boolean {
+  if (url.hostname !== INTERNAL_API_HOST) return false;
+  const rest = url.pathname.split("/").slice(4).join("/");
+  if (method === "PUT") return rest.startsWith("files/");
+  return (
+    method === "POST" &&
+    (rest === "github/private-prefix" || rest === "github/promote" || rest === "github/comment")
+  );
 }
 
 /**

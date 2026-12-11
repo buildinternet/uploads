@@ -2048,7 +2048,10 @@ function createRemoteToolkit(ctx: RemoteToolContext) {
         if (keys.length > 0 && target) usage("pass keys or pr/issue, not both");
         if (keys.length === 0 && !target) usage("approve requires keys or pr/issue");
         for (const key of keys) if (badKey(key)) usage(`invalid key: ${key}`);
-        const listed = await heldFiles(target);
+        // Listing needs files:read. With explicit keys a write-only caller
+        // skips it and approves without the content-hash guard.
+        const listed =
+          target || ctx.authScopes.includes("files:read") ? await heldFiles(target) : [];
         const byKey = new Map(listed.map((file) => [file.key, file]));
         const toApprove = target
           ? listed
