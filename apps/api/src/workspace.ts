@@ -406,7 +406,7 @@ export type WorkspaceVars = {
      * dual-workspace-auth.ts); "oauth" is a hosted-MCP access token relayed
      * over the `API` service binding.
      */
-    authSource: "d1" | "legacy" | "session" | "oauth";
+    authSource: "d1" | "legacy" | "session" | "oauth" | "ticket";
     /** Stable opaque credential identity used to isolate idempotency keys. */
     authPrincipal: string;
     /**

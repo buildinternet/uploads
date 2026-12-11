@@ -18,6 +18,7 @@ import {
 import { userClientPrincipal } from "./client-activity";
 import { MCP_OAUTH_AUDIENCES, isJwtShaped, jwksFetcherFor, verifyOAuthJwt } from "./oauth-jwt";
 import { INTERNAL_API_HOST } from "./routes/internal-slack";
+import { verifyUploadTicket } from "./upload-ticket";
 import { userUploaderIdentity } from "./uploader-identity";
 import {
   loadWorkspaceRecord,
@@ -92,6 +93,12 @@ export async function resolveSessionUserId(c: Context<SessionVars>): Promise<str
 export function dualWorkspaceAuth(): MiddlewareHandler<DualAuthVars> {
   return async (c, next) => {
     const authorization = c.req.header("Authorization");
+    if (authorization?.startsWith("Ticket ")) {
+      // Upload tickets are honored only from uploads-mcp's service binding.
+      if (new URL(c.req.url).hostname !== INTERNAL_API_HOST) throw new UnauthorizedError();
+      await relayedTicketAuth(c, authorization.slice("Ticket ".length));
+      return next();
+    }
     if (!hasPreresolvedSession(c.req.raw) && authorization?.startsWith("Bearer ")) {
       const token = authorization.slice("Bearer ".length);
       if (isJwtShaped(token) && new URL(c.req.url).hostname === INTERNAL_API_HOST) {
@@ -161,6 +168,47 @@ async function relayedOAuthAuth(c: Context<DualAuthVars>, token: string): Promis
   c.set("uploaderIdentity", userUploaderIdentity(sub));
   if (sub) c.set("clientPrincipal", userClientPrincipal(sub));
   setIssueContext({ userId: sub, workspace: name });
+}
+
+/**
+ * A `sign_upload_url` ticket, relayed by uploads-mcp when the PUT to its
+ * upload URL arrives (`PUT /u/<ticket>`, which carries no bearer). Only
+ * host `api.internal` gets here, as for `relayedOAuthAuth`.
+ *
+ * The ticket is verified here with the same derived key uploads-mcp signs
+ * it with. It stands in for the credential that minted it: the uploader it
+ * names, and the scopes that credential had (`files:write` when it lists
+ * none). It never grants `files:delete`. Any failure is a uniform 401.
+ */
+async function relayedTicketAuth(c: Context<DualAuthVars>, ticket: string): Promise<void> {
+  const claims = await verifyUploadTicket(c.env, ticket);
+  const name = c.req.param("workspace");
+  if (!claims || !name || claims.ws !== name) throw new UnauthorizedError();
+  const record = await loadWorkspaceRecord(c.env, name);
+  if (!record) throw new UnauthorizedError();
+
+  const userId = claims.who.kind === "user" ? claims.who.userId : null;
+  c.set("workspace", record);
+  c.set("workspaceName", name);
+  c.set(
+    "authScopes",
+    (claims.scopes ?? ["files:write"]).filter(
+      (scope): scope is "files:read" | "files:write" =>
+        scope === "files:read" || scope === "files:write",
+    ),
+  );
+  c.set("authSource", "ticket");
+  c.set(
+    "authPrincipal",
+    claims.who.kind === "user"
+      ? `ticket-user:${claims.who.userId}`
+      : claims.who.kind === "service"
+        ? `ticket-service:${claims.who.tokenId}`
+        : "ticket:unknown",
+  );
+  c.set("uploaderIdentity", claims.who);
+  if (userId) c.set("clientPrincipal", userClientPrincipal(userId));
+  setIssueContext({ userId, workspace: name });
 }
 
 /**

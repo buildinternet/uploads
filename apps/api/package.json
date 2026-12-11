@@ -50,7 +50,8 @@
     "./workspace-usage": "./src/routes/workspace-usage.ts",
     "./workspace-members": "./src/routes/workspace-members.ts",
     "./workspace-service-tokens": "./src/routes/workspace-service-tokens.ts",
-    "./workspace-settings": "./src/routes/workspace-settings.ts"
+    "./workspace-settings": "./src/routes/workspace-settings.ts",
+    "./upload-ticket": "./src/upload-ticket.ts"
   },
   "scripts": {
     "image:wasm": "cargo build --release --target wasm32-unknown-unknown --manifest-path rust/image/Cargo.toml && cp rust/image/target/wasm32-unknown-unknown/release/uploads_image.wasm src/image.wasm",

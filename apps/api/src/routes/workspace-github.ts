@@ -96,6 +96,7 @@ import {
   githubPrivatePrefixHandler,
   githubPrivatePrefixRotateHandler,
 } from "./github-private-prefix";
+import { githubUnstageHandler } from "./github-unstage";
 import { githubBranchRenameHandler } from "./github-branch-rename";
 import { githubPromoteHandler } from "./github-promote";
 import { dbFor } from "../db-session";
@@ -323,6 +324,16 @@ export const workspaceGithub = new Hono<DualAuthVars>()
     scoped("files:write"),
     requireToken,
     githubBranchRenameHandler as unknown as MiddlewareHandler<DualAuthVars>,
+  )
+  .post(
+    "/:workspace/github/unstage",
+    dualWorkspaceAuth(),
+    rateLimited,
+    // Canonical surface only, like branch-rename and attach. A metadata
+    // merge, so files:write, not files:delete.
+    scoped("files:write"),
+    requireToken,
+    githubUnstageHandler as unknown as MiddlewareHandler<DualAuthVars>,
   )
   .post(
     "/:workspace/github/attach",
