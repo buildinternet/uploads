@@ -1276,6 +1276,9 @@ async function overlayListedVisibility(
   });
 }
 
+/** Most provider calls one single-lane list page makes while refilling. */
+const LIST_REFILL_CALLS = 4;
+
 export async function listObjects(
   env: Env,
   ws: WorkspaceRecord,
@@ -1293,25 +1296,34 @@ export async function listObjects(
     // Single lane: one provider call with the raw provider cursor.
     const cfg = configs[0].config;
     const store = createStorage(cfg);
-    const result = await store.list({
-      prefix: opts.prefix,
-      delimiter: opts.delimiter,
-      limit,
-      cursor: opts.cursor,
-    });
+    // Server-owned artifacts (`_internal/`) are never rows. They are dropped
+    // after the provider applies `limit`, so a page of them would come back
+    // short or empty with a cursor; keep reading, asking only for what is
+    // still missing, for a few provider calls.
+    const kept: Awaited<ReturnType<typeof store.list>>["items"] = [];
+    let cursor: string | undefined = opts.cursor;
+    let prefixes: string[] | undefined;
+    for (let call = 0; call < LIST_REFILL_CALLS; call++) {
+      const result = await store.list({
+        prefix: opts.prefix,
+        delimiter: opts.delimiter,
+        limit: limit - kept.length,
+        cursor,
+      });
+      if (result.prefixes) prefixes = [...(prefixes ?? []), ...result.prefixes];
+      kept.push(...result.items.filter((item) => !item.key.startsWith(INTERNAL_KEY_PREFIX)));
+      cursor = result.cursor ?? undefined;
+      if (!cursor || kept.length >= limit) break;
+    }
     const shared = isSharedLane(cfg);
     return {
-      // Server-owned artifacts are never rows. `limit` applies before this
-      // filter, so a short page can still have a cursor; follow the cursor.
       items: await overlayListedVisibility(
         env,
         ws,
-        result.items
-          .filter((item) => !item.key.startsWith(INTERNAL_KEY_PREFIX))
-          .map((item) => ({ item: projectListedObject(env, ws, cfg, item), shared })),
+        kept.map((item) => ({ item: projectListedObject(env, ws, cfg, item), shared })),
       ),
-      cursor: result.cursor ?? null,
-      ...(result.prefixes ? { prefixes: result.prefixes } : {}),
+      cursor: cursor ?? null,
+      ...(prefixes ? { prefixes } : {}),
     };
   }
 

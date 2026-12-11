@@ -78,11 +78,6 @@ import { validateMetadataEntries, validateMetadataFilters } from "@uploads/api/f
 import { clampSearchLimit } from "@uploads/api/file-search";
 import { mintingUserIdOf, type UploaderIdentity } from "@uploads/api/uploader-identity";
 import type { GhKeyMode } from "@uploads/api/github-repo-binding";
-import {
-  findOpenPullForBranch,
-  pullTitle,
-  repoBoundToWorkspace,
-} from "@uploads/api/github-pull-context";
 import { parseExternalReference } from "@uploads/api/external-references";
 import { badKey, finalizeUploadKey, putObject, type StreamedBody } from "@uploads/api/files";
 import {
@@ -93,7 +88,6 @@ import {
 } from "@uploads/api/guards";
 import type { FileScope, WorkspaceRecord } from "@uploads/api/workspace";
 import { activityReadTools } from "./activity-tools";
-import { recentStagedBranches } from "@uploads/api/staged-scopes";
 import { stagedMediaReadTools } from "./staged-media-tools";
 import { stagedMediaOutputSchemas } from "./staged-media-response";
 import {
@@ -558,20 +552,26 @@ function createRemoteToolkit(ctx: RemoteToolContext) {
     if (!hasTarget && !branch) return { args };
 
     const work = async (): Promise<{ args: Record<string, unknown>; autoPr?: number }> => {
-      if (!(await repoBoundToWorkspace(env, repo, workspaceName))) return { args };
+      const num0 = args.pr ?? args.issue;
+      const context = await api<{ linked: boolean; pr: number | null; title: string | null }>(
+        "/github/pull-context",
+        {
+          query: hasTarget
+            ? { repo, pr: typeof num0 === "number" ? num0 : String(num0) }
+            : { repo, branch },
+        },
+      );
+      if (!context.linked) return { args };
       const next: Record<string, unknown> = { ...args };
       let autoPr: number | undefined;
-      if (!hasTarget) {
-        const found = await findOpenPullForBranch(env, repo, branch);
-        if (found !== null) {
-          next.pr = found;
-          autoPr = found;
-          if (!opts.keepBranch) delete next.branch;
-        }
+      if (!hasTarget && context.pr !== null) {
+        next.pr = context.pr;
+        autoPr = context.pr;
+        if (!opts.keepBranch) delete next.branch;
       }
       const num = next.pr ?? next.issue;
       if (typeof num === "number" && Number.isSafeInteger(num) && num > 0) {
-        const title = await pullTitle(env, repo, num);
+        const title = context.title;
         const callerMeta = next.metadata;
         const metaObject =
           callerMeta === undefined
@@ -1626,8 +1626,8 @@ function createRemoteToolkit(ctx: RemoteToolContext) {
         return { items: page.files, cursor: page.cursor };
       },
     },
-    ...activityReadTools({ env, workspace, workspaceName, requireScope }),
-    ...stagedMediaReadTools({ env, workspace, workspaceName, requireScope }),
+    ...activityReadTools({ api, requireScope }),
+    ...stagedMediaReadTools({ api, requireScope }),
     {
       name: "unstage",
       title: "Unstage files",
@@ -1859,9 +1859,11 @@ function createRemoteToolkit(ctx: RemoteToolContext) {
           promotion.promoted.length === 0 &&
           promotion.skipped.length === 0;
         const stranded = emptySweep
-          ? await recentStagedBranches(env, workspaceName, repo, { exclude: branch }).catch(
-              () => [],
-            )
+          ? await api<{ branches: { branch: string }[] }>("/github/staged-branches", {
+              query: { repo, exclude: branch },
+            })
+              .then((found) => found.branches)
+              .catch(() => [])
           : [];
         const hint = !emptySweep
           ? undefined

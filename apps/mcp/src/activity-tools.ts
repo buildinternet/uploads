@@ -1,8 +1,8 @@
 /**
- * Hosted reads of the Files views. Both tools call the same D1 queries the
- * signed-in pages use (`listPrActivityPage`, `listWorkspaceRepos`,
- * `prScopeQuery`) and skip the page decoration: thumbnail fan-out, live
- * GitHub titles, per-object HEAD, and the private-file scan.
+ * Hosted reads of the Files views, through the routes the signed-in pages
+ * use (`pulls`, `repos`, `scope/:owner/:repo/files`) with the page
+ * decoration turned off: thumbnail fan-out, live GitHub titles, per-object
+ * HEAD, and the private-file scan.
  *
  * Rows are tagged files, not a bucket listing. `updatedAt` / `lastMediaAt`
  * are metadata times, not the object's `uploaded-at`. Neither tool creates
@@ -11,27 +11,15 @@
 import { fileTypeClassFromKey, parseFileTypeQuery } from "@uploads/api/file-type-sql";
 import { normalizeFeedNumber, normalizeFeedPath, normalizeFeedRepo } from "@uploads/api/feeds";
 import { unwrapFeedMutation } from "@uploads/api/feed-service";
+import { PULLS_DEFAULT_LIMIT, PULLS_MAX_LIMIT, isPrState } from "@uploads/api/github-pr-activity";
 import {
-  listPrActivityPage,
-  PULLS_DEFAULT_LIMIT,
-  PULLS_DEFAULT_WINDOW_DAYS,
-  PULLS_MAX_LIMIT,
-  isPrState,
-} from "@uploads/api/github-pr-activity";
-import { linkedRepoSet } from "@uploads/api/github-repo-links";
-import {
-  decodeScopeCursor,
-  encodeScopeCursor,
-  listWorkspaceRepos,
-  prScopeQuery,
   REPOS_DEFAULT_LIMIT,
   REPOS_MAX_LIMIT,
   SCOPE_DEFAULT_LIMIT,
   SCOPE_MAX_LIMIT,
-  type ScopeCursor,
 } from "@uploads/api/pr-scope";
-import { objectPublicUrls, storageConfig } from "@uploads/api/storage";
-import type { FileScope, WorkspaceRecord } from "@uploads/api/workspace";
+import type { FileScope } from "@uploads/api/workspace";
+import type { WorkspaceApi } from "./api-client";
 import {
   mcpOAuthRead,
   mcpRead,
@@ -42,12 +30,8 @@ import {
   type McpTool,
 } from "@buildinternet/uploads/mcp";
 
-const DAY_MS = 86_400_000;
-
 interface ActivityToolContext {
-  env: Env;
-  workspace: WorkspaceRecord;
-  workspaceName: string;
+  api: WorkspaceApi;
   requireScope: (scope: FileScope) => void;
 }
 
@@ -61,18 +45,8 @@ function repoValue(raw: string): string {
   return unwrapFeedMutation(normalizeFeedRepo(raw)).value;
 }
 
-function cursorOut(cursor: ScopeCursor | null): string | null {
-  return cursor ? encodeScopeCursor(cursor) : null;
-}
-
-/** `all: true` lifts the 90-day window. Any other value keeps it. */
-function pullsSince(all: boolean, now = Date.now()): string | undefined {
-  if (all) return undefined;
-  return new Date(now - PULLS_DEFAULT_WINDOW_DAYS * DAY_MS).toISOString();
-}
-
 export function activityReadTools(ctx: ActivityToolContext): McpTool[] {
-  const { env, workspace, workspaceName, requireScope } = ctx;
+  const { api, requireScope } = ctx;
 
   return [
     {
@@ -137,44 +111,63 @@ export function activityReadTools(ctx: ActivityToolContext): McpTool[] {
         if (by === "repo" && (repoArg !== undefined || stateArg !== undefined || all)) {
           usage("repo, state, and all apply only when by is pull");
         }
-        const cursor = decodeScopeCursor(optString(args, "cursor"));
+        const cursor = optString(args, "cursor");
         if (by === "repo") {
-          const page = await listWorkspaceRepos(env.DB, workspaceName, {
-            cursor,
-            limit: pageLimit(optPosInt(args, "limit"), REPOS_DEFAULT_LIMIT, REPOS_MAX_LIMIT),
+          const page = await api<{
+            repos: { repo: string; lastUpdatedAt: string }[];
+            nextCursor: string | null;
+          }>("/repos", {
+            query: {
+              thumbnails: "0",
+              cursor,
+              limit: pageLimit(optPosInt(args, "limit"), REPOS_DEFAULT_LIMIT, REPOS_MAX_LIMIT),
+            },
           });
           return {
             by: "repo",
-            repos: page.repos,
-            cursor: cursorOut(page.nextCursor),
+            repos: page.repos.map(({ repo, lastUpdatedAt }) => ({ repo, lastUpdatedAt })),
+            cursor: page.nextCursor,
           };
         }
         const state = stateArg ? stateArg : undefined;
         if (state !== undefined && !isPrState(state)) {
           usage("state must be open, closed, or merged");
         }
-        const [page, linked] = await Promise.all([
-          listPrActivityPage(env.DB, workspaceName, {
-            ...(repoArg ? { repo: repoValue(repoArg) } : {}),
-            ...(state ? { state } : {}),
-            since: pullsSince(all),
+        // `titles=0`: the stored title for a linked repo, no GitHub lookup.
+        const page = await api<{
+          pulls: {
+            ref: string;
+            repo: string;
+            number: number;
+            branch: string | null;
+            state: string | null;
+            lastMediaAt: string;
+            title: string | null;
+          }[];
+          nextCursor: string | null;
+        }>("/pulls", {
+          query: {
+            thumbnails: "0",
+            titles: "0",
+            repo: repoArg ? repoValue(repoArg) : undefined,
+            state,
+            all: all ? "1" : undefined,
             cursor,
             limit: pageLimit(optPosInt(args, "limit"), PULLS_DEFAULT_LIMIT, PULLS_MAX_LIMIT),
-          }),
-          linkedRepoSet(env.DB, workspaceName),
-        ]);
+          },
+        });
         return {
           by: "pull",
-          pulls: page.rows.map((row) => ({
-            ref: row.ref,
-            repo: row.repo,
-            number: row.prNumber,
-            branch: row.branch,
-            state: row.state,
-            lastMediaAt: row.lastMediaAt,
-            title: linked.has(row.repo) ? row.title : null,
+          pulls: page.pulls.map(({ ref, repo, number, branch, state, lastMediaAt, title }) => ({
+            ref,
+            repo,
+            number,
+            branch,
+            state,
+            lastMediaAt,
+            title,
           })),
-          cursor: cursorOut(page.nextCursor),
+          cursor: page.nextCursor,
         };
       },
     },
@@ -236,28 +229,33 @@ export function activityReadTools(ctx: ActivityToolContext): McpTool[] {
         const path =
           pathRaw === undefined ? undefined : unwrapFeedMutation(normalizeFeedPath(pathRaw)).value;
         const type = parseFileTypeQuery(optString(args, "type"));
-        const [cfg, page] = await Promise.all([
-          storageConfig(env, workspace),
-          prScopeQuery(env.DB, {
-            workspace: workspaceName,
-            repo,
-            ...(number !== undefined ? { number } : {}),
-            ...(path ? { path } : {}),
-            ...(type ? { type } : {}),
-            cursor: decodeScopeCursor(optString(args, "cursor")),
+        const page = await api<{
+          items: {
+            key: string;
+            url: string;
+            embedUrl?: string;
+            updatedAt: string;
+            metadata: Record<string, string>;
+          }[];
+          nextCursor: string | null;
+        }>(`/scope/${repo}/files`, {
+          query: {
+            hydrate: "0",
+            number,
+            path,
+            type,
+            cursor: optString(args, "cursor"),
             limit: pageLimit(optPosInt(args, "limit"), SCOPE_DEFAULT_LIMIT, SCOPE_MAX_LIMIT),
-          }),
-        ]);
+          },
+        });
         return {
-          items: page.items.map((item) => ({
-            key: item.key,
-            ...objectPublicUrls(env, cfg, item.key),
-            updatedAt: item.updatedAt,
-            path: item.metadata.path ?? null,
-            state: item.metadata.state ?? null,
+          items: page.items.map(({ metadata, ...item }) => ({
+            ...item,
+            path: metadata.path ?? null,
+            state: metadata.state ?? null,
             kind: fileTypeClassFromKey(item.key),
           })),
-          cursor: cursorOut(page.nextCursor),
+          cursor: page.nextCursor,
         };
       },
     },

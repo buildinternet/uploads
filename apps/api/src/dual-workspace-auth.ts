@@ -179,7 +179,7 @@ async function relayedOAuthAuth(c: Context<DualAuthVars>, token: string): Promis
 function ticketRoute(method: string, url: URL): boolean {
   if (url.hostname !== INTERNAL_API_HOST) return false;
   const rest = url.pathname.split("/").slice(4).join("/");
-  if (method === "PUT") return rest.startsWith("files/");
+  if (method === "PUT") return rest.startsWith("files/") || rest.startsWith("mcp/file-slots/");
   return (
     method === "POST" &&
     (rest === "github/private-prefix" || rest === "github/promote" || rest === "github/comment")
