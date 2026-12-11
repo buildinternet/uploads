@@ -14,6 +14,7 @@ import {
   MAX_REPORT_MESSAGE,
   parseReportType,
   reportFallbackHint,
+  reportSendsToken,
   reportToken,
   REPORT_TYPES,
   submitReport,
@@ -171,7 +172,7 @@ export async function runReport(
   if (dryRun) {
     const preview = {
       ...payload,
-      signedIn: Boolean(token),
+      signedIn: Boolean(token) && reportSendsToken(opts.apiUrl),
       attachment: payload.attachment
         ? {
             filename: payload.attachment.filename,
