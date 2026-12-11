@@ -127,11 +127,20 @@ export class FakeR2Bucket {
     for (const k of Array.isArray(keys) ? keys : [keys]) this.store.delete(k);
   }
 
-  async list(opts?: { prefix?: string; delimiter?: string; limit?: number; cursor?: string }) {
+  async list(opts?: {
+    prefix?: string;
+    delimiter?: string;
+    limit?: number;
+    cursor?: string;
+    startAfter?: string;
+  }) {
     this.listCalls++;
     const prefix = opts?.prefix ?? "";
-    // oxlint-disable-next-line unicorn/no-array-sort -- mirror R2's ordered listing in an ES2022 test fake
-    const keys = [...this.store.keys()].filter((k) => k.startsWith(prefix)).sort();
+    const startAfter = opts?.startAfter;
+    const keys = [...this.store.keys()]
+      .filter((k) => k.startsWith(prefix) && (startAfter === undefined || k > startAfter))
+      // oxlint-disable-next-line unicorn/no-array-sort -- mirror R2's ordered listing in an ES2022 test fake
+      .sort();
     const delimitedPrefixes = new Set<string>();
     const objectKeys = opts?.delimiter
       ? keys.filter((key) => {
