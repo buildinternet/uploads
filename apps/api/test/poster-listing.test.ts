@@ -61,4 +61,25 @@ describe("listObjects hides server-owned keys", () => {
     const third = await listObjects(env, ws, { limit: 1, cursor: second.cursor ?? undefined });
     expect(second.cursor === null || third.items.length === 0).toBe(true);
   });
+
+  it("still moves forward past a hidden key that sorts after the jump marker", async () => {
+    const { env, ws, bucket } = makePosterEnv();
+    for (let i = 0; i < 10; i++) {
+      await bucket.put(`${ws.prefix ?? ""}_internal/p${i}.jpg`, PNG);
+    }
+    // Written outside the API: sorts after `_internal/\u{10FFFF}`.
+    await bucket.put(`${ws.prefix ?? ""}_internal/\u{10FFFF}z`, PNG);
+    const a = await putObject(env, ws, "images/a.png", PNG, WORKSPACE);
+    const b = await putObject(env, ws, "images/b.png", PNG, WORKSPACE);
+
+    const seen: string[] = [];
+    let cursor: string | undefined;
+    for (let page = 0; page < 6; page++) {
+      const result = await listObjects(env, ws, { limit: 1, cursor });
+      seen.push(...result.items.map((i) => i.key));
+      if (!result.cursor) break;
+      cursor = result.cursor;
+    }
+    expect(seen).toEqual([a.key, b.key]);
+  });
 });

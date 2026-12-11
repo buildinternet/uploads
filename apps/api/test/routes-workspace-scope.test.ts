@@ -900,5 +900,8 @@ describe("hosted MCP reads", () => {
       headers,
     });
     expect(media.status).toBe(403);
+    // The hosted MCP routes a repo's upload by its link before writing.
+    const link = await request("/v1/workspaces/alpha/github/repo-link?repo=acme/app", { headers });
+    expect(link.status).toBe(200);
   });
 });

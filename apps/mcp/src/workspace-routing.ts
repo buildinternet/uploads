@@ -10,6 +10,7 @@
  * no `choices`: their tools are left as they were, with no `workspace` argument.
  */
 import { usage, type McpTool } from "@buildinternet/uploads/mcp";
+import { AppError } from "@uploads/errors";
 import type { WorkspacePolicy } from "./session";
 
 const REPO_RE = /^[\w.-]+\/[\w.-]+$/;
@@ -97,9 +98,15 @@ export function withWorkspaceRouting(
           repoWorkspace,
         });
         if (target === opts.defaultName) return tool.handler(rest, call);
-        const policy = await opts
-          .policyFor(target)
-          .catch(() => usage(`workspace "${target}" no longer exists`));
+        const policy = await opts.policyFor(target).catch((err: unknown) => {
+          // An auth answer means the workspace (or this token's access to
+          // it) is gone; anything else is an outage and stays one.
+          const status = err instanceof AppError ? err.status : 0;
+          if (status === 401 || status === 403 || status === 404) {
+            usage(`workspace "${target}" no longer exists`);
+          }
+          throw err;
+        });
         const routed = opts.toolsFor(policy, target).find((t) => t.name === tool.name);
         if (!routed) usage(`${tool.name} is not available in workspace "${target}"`);
         return routed.handler(rest, call);
@@ -108,7 +115,10 @@ export function withWorkspaceRouting(
   });
 }
 
-/** The one choice `repo` is linked to, if any. A failed lookup counts as unlinked. */
+/**
+ * The one choice `repo` is linked to, if any. A lookup that fails stops the
+ * call: guessing "unlinked" could store the file in the wrong workspace.
+ */
 async function linkedChoice(
   opts: {
     choices: readonly string[] | undefined;
@@ -118,7 +128,15 @@ async function linkedChoice(
 ): Promise<string | null> {
   const choices = opts.choices ?? [];
   const linked = await Promise.all(
-    choices.map((name) => opts.linkedTo(name, repo).catch(() => false)),
+    choices.map((name) =>
+      opts
+        .linkedTo(name, repo)
+        .catch(() =>
+          usage(
+            `couldn't check which workspace ${repo} is linked to; pass workspace to choose one`,
+          ),
+        ),
+    ),
   );
   return choices[linked.indexOf(true)] ?? null;
 }

@@ -1285,7 +1285,8 @@ function decodeAfterCursor(cursor: string | undefined): string | undefined {
     const bytes = Uint8Array.from(atob(cursor.slice(AFTER_CURSOR.length)), (ch) =>
       ch.charCodeAt(0),
     );
-    return new TextDecoder().decode(bytes);
+    // Keep a leading U+FEFF: it is part of the key.
+    return new TextDecoder("utf-8", { fatal: false, ignoreBOM: true }).decode(bytes);
   } catch {
     return undefined;
   }
@@ -1385,9 +1386,12 @@ export async function listObjects(
       if (page.prefixes) prefixes = [...(prefixes ?? []), ...page.prefixes];
       kept.push(...page.items.filter((item) => !item.key.startsWith(INTERNAL_KEY_PREFIX)));
       if (!cursor) break;
-      if (native && page.items.at(-1)?.key.startsWith(INTERNAL_KEY_PREFIX)) {
-        // Inside the hidden run: jump past all of it instead of paging through.
-        after = INTERNAL_RUN_END;
+      const lastRaw = page.items.at(-1)?.key;
+      if (native && lastRaw?.startsWith(INTERNAL_KEY_PREFIX)) {
+        // Inside the hidden run: jump past all of it instead of paging
+        // through. A key written outside the API can sort after the marker;
+        // then start after that key so the page still moves forward.
+        after = lastRaw > INTERNAL_RUN_END ? lastRaw : INTERNAL_RUN_END;
         cursor = encodeAfterCursor(after);
       }
       if (kept.length + (prefixes?.length ?? 0) >= limit) break;

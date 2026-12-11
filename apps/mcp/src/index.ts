@@ -389,8 +389,10 @@ const CLIENT_INFO_MAX_BODY_BYTES = 64 * 1024;
  */
 async function clientInfoOf(c: Context<McpVars>): Promise<ClientInfo | null> {
   if (c.req.method !== "POST") return null;
+  // Runs before the credential is checked, so a body without a declared
+  // length is never buffered.
   const declared = c.req.header("Content-Length");
-  if (declared !== undefined && !(Number(declared) <= CLIENT_INFO_MAX_BODY_BYTES)) return null;
+  if (declared === undefined || !(Number(declared) <= CLIENT_INFO_MAX_BODY_BYTES)) return null;
   let params: { clientInfo?: unknown; _meta?: Record<string, unknown> } | undefined;
   try {
     const text = await c.req.raw.clone().text();

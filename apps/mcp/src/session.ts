@@ -8,7 +8,7 @@ import type { KeyPolicyRecord } from "@uploads/api/files";
 import type { UploadPolicyOverrides } from "@uploads/api/guards";
 import type { UploaderIdentity } from "@uploads/api/uploader-identity";
 import type { ClientInfo } from "@uploads/api/client-activity";
-import { fromWire, UnauthorizedError } from "@uploads/errors";
+import { AppError, fromWire } from "@uploads/errors";
 
 /** Only a service binding can send this host. */
 const API_ORIGIN = "https://api.internal";
@@ -34,7 +34,14 @@ export async function fetchSession(
   workspace: string | undefined,
   client?: ClientInfo | null,
 ): Promise<McpSession> {
-  if (!api) throw new UnauthorizedError();
+  if (!api) {
+    throw new AppError({
+      code: "api_unavailable",
+      type: "internal",
+      message: "uploads-api is not bound to this worker.",
+      expose: false,
+    });
+  }
   const path = workspace
     ? `/v1/workspaces/${encodeURIComponent(workspace)}/mcp/session`
     : "/v1/mcp/session";

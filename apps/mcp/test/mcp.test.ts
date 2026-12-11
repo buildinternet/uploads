@@ -516,11 +516,12 @@ async function rpc(
   token = TOKEN,
   path = "/test-ws/mcp",
 ): Promise<Response> {
+  const text = typeof body === "string" ? body : JSON.stringify(body);
   return app.request(
     path,
     {
       method: "POST",
-      body: typeof body === "string" ? body : JSON.stringify(body),
+      body: text,
       // The v2 SDK's Streamable HTTP transport enforces the spec's mandatory
       // POST Accept header (application/json + text/event-stream) even on
       // the legacy leg — real MCP clients already send this; the hand-rolled
@@ -529,6 +530,8 @@ async function rpc(
         Authorization: `Bearer ${token}`,
         Accept: "application/json, text/event-stream",
         "Content-Type": "application/json",
+        // Real MCP clients send it; clientInfo is only read from a body that declares its size.
+        "Content-Length": String(new TextEncoder().encode(text).byteLength),
       },
     },
     env,
@@ -869,6 +872,34 @@ describe("mcp worker", () => {
       version: "2.1.0",
     });
     expect(principal).toMatch(/^legacy:[0-9a-f]{8}$/);
+  });
+
+  it("skips clientInfo on a body that declares no length", async () => {
+    const { env, clientActivity } = await makeEnv();
+    const response = await app.request(
+      "/test-ws/mcp",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "initialize",
+          params: {
+            protocolVersion: "2025-06-18",
+            capabilities: {},
+            clientInfo: { name: "claude-code", version: "2.1.0" },
+          },
+        }),
+        headers: {
+          Authorization: `Bearer ${TOKEN}`,
+          Accept: "application/json, text/event-stream",
+          "Content-Type": "application/json",
+        },
+      },
+      env,
+    );
+    expect(response.status).toBe(200);
+    expect(clientActivity).toHaveLength(0);
   });
 
   /**

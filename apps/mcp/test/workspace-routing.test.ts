@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { chooseWorkspace, repoFromArgs } from "../src/workspace-routing";
+import type { McpTool } from "@buildinternet/uploads/mcp";
+import { chooseWorkspace, repoFromArgs, withWorkspaceRouting } from "../src/workspace-routing";
 
 describe("chooseWorkspace", () => {
   const choices = ["aw-labs", "rr"];
@@ -51,5 +52,48 @@ describe("repoFromArgs", () => {
     expect(repoFromArgs({ github: "https://github.com/acme/app/pull/12" })).toBe("acme/app");
     expect(repoFromArgs({ github: "not a ref" })).toBeNull();
     expect(repoFromArgs({})).toBeNull();
+  });
+});
+
+describe("withWorkspaceRouting", () => {
+  const tool = {
+    name: "put",
+    description: "",
+    inputSchema: { type: "object" as const, properties: { repo: { type: "string" } } },
+    handler: async () => ({ content: [{ type: "text" as const, text: "default" }] }),
+  } as unknown as McpTool;
+  const routed = (name: string) =>
+    ({
+      ...tool,
+      handler: async () => ({ content: [{ type: "text" as const, text: name }] }),
+    }) as unknown as McpTool;
+
+  function wrap(linkedTo: (name: string, repo: string) => Promise<boolean>) {
+    const [wrapped] = withWorkspaceRouting([tool], {
+      defaultName: "a",
+      choices: ["a", "b"],
+      linkedTo,
+      policyFor: async () => ({}),
+      toolsFor: (_policy, name) => [routed(name)],
+    });
+    return wrapped!;
+  }
+
+  it("moves a repo's call to the workspace the repo is linked to", async () => {
+    const result = await wrap(async (name) => name === "b").handler(
+      { repo: "acme/web" },
+      {} as never,
+    );
+    expect(JSON.stringify(result)).toContain('"b"');
+  });
+
+  it("stops rather than guess when a repo lookup fails", async () => {
+    const put = wrap(async (name) => {
+      if (name === "b") throw new Error("403");
+      return false;
+    });
+    await expect(put.handler({ repo: "acme/web" }, {} as never)).rejects.toThrow(
+      /couldn't check which workspace acme\/web is linked to/,
+    );
   });
 });
