@@ -10,14 +10,8 @@
  * ChatGPT reads, per its MCP Events guide).
  */
 import { ProtocolError, type McpServer } from "@modelcontextprotocol/server";
-import {
-  EVENT_TYPES,
-  EVENTS_EXTENSION_ID,
-  McpEventsError,
-  subscribeEvent,
-  unsubscribeEvent,
-  type EventsPrincipal,
-} from "@uploads/api/mcp-events";
+import { EVENT_TYPES, EVENTS_EXTENSION_ID } from "@uploads/api/mcp-events";
+import type { WorkspaceApi } from "./api-client";
 
 /** Pass-through params schema: the api module validates and reports InvalidParams itself. */
 const anyParams = {
@@ -28,11 +22,24 @@ const anyParams = {
   },
 };
 
-function toProtocolError(err: unknown): unknown {
-  return err instanceof McpEventsError ? new ProtocolError(err.code, err.message, err.data) : err;
+type EventsAnswer = {
+  result?: Record<string, unknown>;
+  rpcError?: { code: number; message: string; data?: Record<string, unknown> };
+};
+
+/** `events/subscribe|unsubscribe` through uploads-api, which keeps the subscriptions. */
+async function relay(api: WorkspaceApi, op: string, params: unknown) {
+  const answer = await api<EventsAnswer>(`/mcp/events/${op}`, {
+    method: "POST",
+    body: params ?? {},
+  });
+  if (answer.rpcError) {
+    throw new ProtocolError(answer.rpcError.code, answer.rpcError.message, answer.rpcError.data);
+  }
+  return { ...answer.result };
 }
 
-export function attachEvents(server: McpServer, env: Env, principal: EventsPrincipal): void {
+export function attachEvents(server: McpServer, api: WorkspaceApi): void {
   const low = server.server;
   low.registerCapabilities({
     extensions: { [EVENTS_EXTENSION_ID]: {} },
@@ -42,18 +49,10 @@ export function attachEvents(server: McpServer, env: Env, principal: EventsPrinc
     resultType: "complete",
     events: [...EVENT_TYPES],
   }));
-  low.setRequestHandler("events/subscribe", { params: anyParams }, async (params) => {
-    try {
-      return { ...(await subscribeEvent(env, principal, params)) };
-    } catch (err) {
-      throw toProtocolError(err);
-    }
-  });
-  low.setRequestHandler("events/unsubscribe", { params: anyParams }, async (params) => {
-    try {
-      return { ...(await unsubscribeEvent(env, principal, params)) };
-    } catch (err) {
-      throw toProtocolError(err);
-    }
-  });
+  low.setRequestHandler("events/subscribe", { params: anyParams }, (params) =>
+    relay(api, "subscribe", params),
+  );
+  low.setRequestHandler("events/unsubscribe", { params: anyParams }, (params) =>
+    relay(api, "unsubscribe", params),
+  );
 }

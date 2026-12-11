@@ -79,14 +79,15 @@ import { clampSearchLimit } from "@uploads/api/file-search";
 import { mintingUserIdOf, type UploaderIdentity } from "@uploads/api/uploader-identity";
 import type { GhKeyMode } from "@uploads/api/github-repo-binding";
 import { parseExternalReference } from "@uploads/api/external-references";
-import { badKey, finalizeUploadKey, putObject, type StreamedBody } from "@uploads/api/files";
+import { badKey, finalizeUploadKey, type putObject, type StreamedBody } from "@uploads/api/files";
 import {
   contentTypeFromKey,
   isGatedContentType,
   maxBytesForContentType,
   uploadLimits,
 } from "@uploads/api/guards";
-import type { FileScope, WorkspaceRecord } from "@uploads/api/workspace";
+import type { FileScope } from "@uploads/api/workspace";
+import { fetchSession, type WorkspacePolicy } from "./session";
 import { activityReadTools } from "./activity-tools";
 import { stagedMediaReadTools } from "./staged-media-tools";
 import { stagedMediaOutputSchemas } from "./staged-media-response";
@@ -102,7 +103,6 @@ import {
   clientCanUpload,
   FILE_INPUT_SCHEMA,
   FILE_MAX_BYTES,
-  fileSlotKey,
   MAX_INLINE_BYTES,
   sha256Base64Url,
   type FileInput,
@@ -112,7 +112,8 @@ import { keyPath, workspaceApi } from "./api-client";
 
 export interface RemoteToolContext {
   env: Env;
-  workspace: WorkspaceRecord;
+  /** Size ceilings and key policy, from uploads-api's session answer. */
+  workspace: WorkspacePolicy;
   workspaceName: string;
   /**
    * Every workspace this credential may act in (an OAuth token's
@@ -411,9 +412,20 @@ function errorDetail(err: unknown): {
 }
 
 export function createRemoteTools(ctx: RemoteToolContext): McpTool[] {
+  const apiFor = (workspaceName: string) =>
+    workspaceApi({
+      api: ctx.env.API,
+      authorization: ctx.apiAuthorization,
+      workspaceName,
+      resourceMetadataUrl: ctx.resourceMetadataUrl,
+    });
   return withWorkspaceRouting(createRemoteToolkit(ctx).tools, {
-    env: ctx.env,
     defaultName: ctx.workspaceName,
+    linkedTo: async (name, repo) =>
+      (await apiFor(name)<{ binding: string }>("/github/repo-link", { query: { repo } }))
+        .binding === "self",
+    policyFor: async (name) =>
+      (await fetchSession(ctx.env.API, ctx.apiAuthorization ?? "", name)).policy,
     choices: ctx.workspaceChoices,
     toolsFor: (workspace, workspaceName) =>
       createRemoteToolkit({ ...ctx, workspace, workspaceName }).tools,
@@ -994,9 +1006,8 @@ function createRemoteToolkit(ctx: RemoteToolContext) {
       ) {
         usage("requestState is invalid, expired, or from another call. Call put again without it.");
       }
-      const stored = await env.REGISTRY.get<Record<string, unknown>>(
-        fileSlotKey(workspaceName, claims.slot),
-        "json",
+      const { result: stored } = await api<{ result: Record<string, unknown> | null }>(
+        `/mcp/file-slots/${encodeURIComponent(claims.slot)}`,
       );
       if (!stored) {
         throw new Error("The file upload didn't arrive. Call put again for a new upload URL.");

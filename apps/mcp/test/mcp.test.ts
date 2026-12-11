@@ -1943,8 +1943,11 @@ describe("mcp worker", () => {
   it("relays feedback to uploads-api over the service binding", async () => {
     const { env } = await makeEnv();
     const calls: Array<{ url: string; headers: Headers; body: Record<string, unknown> }> = [];
+    // Sign-in still reaches the real uploads-api; only the report is stubbed.
+    const realApi = (env as unknown as { API: Fetcher }).API;
     (env as unknown as { API: Fetcher }).API = {
       fetch: async (url: string, init: RequestInit) => {
+        if (!String(url).endsWith("/v1/reports")) return realApi.fetch(url, init);
         calls.push({
           url: String(url),
           headers: new Headers(init.headers),
@@ -2568,7 +2571,7 @@ describe("OAuth JWT bearer (issue #224)", () => {
       const jwt = await signOAuthToken({
         sub: "user-1",
         workspace: "test-ws",
-        workspaces: [],
+        workspaces: ["test-ws"],
         scope: "files:read",
       });
       const result = await callTool(env, "whoami", {}, jwt, "/mcp");
@@ -3518,5 +3521,51 @@ describe("put with the MCP File Uploads extension", () => {
     });
     expect(refused.result?.isError).toBe(true);
     expect(JSON.stringify(refused.result?.content)).toContain("contentBase64");
+  });
+});
+
+describe("no storage bindings of its own", () => {
+  /** What uploads-mcp is deployed with: no D1, KV, R2, Slack, or rate limiter (wrangler.jsonc). */
+  function mcpOnly(env: Env): Env {
+    const copy = { ...env } as Record<string, unknown>;
+    for (const name of [
+      "DB",
+      "REGISTRY",
+      "GITHUB_CACHE",
+      "UPLOADS",
+      "UPLOADS_DEFAULT",
+      "SLACK",
+      "WRITE_LIMITER",
+    ]) {
+      delete copy[name];
+    }
+    return copy as unknown as Env;
+  }
+
+  it("signs in, reads, writes, and takes a ticketed upload through uploads-api alone", async () => {
+    const made = await makeEnv({ webOrigin: "https://uploads.test" });
+    (made.env as unknown as Record<string, unknown>).WORKSPACE_SECRETS_KEY = "test-secrets-key";
+    const env = mcpOnly(made.env);
+
+    const whoami = await callTool(env, "whoami", {});
+    expect(whoami.structuredContent).toMatchObject({ ok: true, workspace: "test-ws" });
+
+    const put = await callTool(env, "put", {
+      files: [{ filename: "a.png", contentBase64: btoa(String.fromCharCode(...PNG_BYTES)) }],
+    });
+    expect(put.isError).toBe(false);
+
+    const list = await callTool(env, "list", {});
+    expect(list.isError).toBe(false);
+
+    const signed = await callTool(env, "sign_upload_url", { files: [{ filename: "b.png" }] });
+    expect(signed.isError).toBe(false);
+    const [upload] = (signed.structuredContent as { uploads: { uploadUrl: string }[] }).uploads;
+    const response = await app.request(
+      new URL(upload!.uploadUrl).pathname,
+      { method: "PUT", body: PNG_BYTES, headers: { "Content-Length": String(PNG_BYTES.length) } },
+      env,
+    );
+    expect(response.status).toBe(200);
   });
 });

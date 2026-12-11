@@ -76,13 +76,7 @@ import {
   posterGenerationAllowed,
   posterKeyFor,
 } from "./poster";
-import {
-  scheduleFileClassification,
-  type ClassifierHandoff,
-  type ClassifierWaitUntil,
-} from "./classifier";
-
-export type { ClassifierHandoff };
+import { scheduleFileClassification, type ClassifierWaitUntil } from "./classifier";
 import { HOLD_META_KEY, holdPolicyEnabled } from "./upload-hold";
 import { reholdIfHeld } from "./hosted-hold";
 import { isKeyHeld } from "./upload-hold-read";
@@ -659,8 +653,6 @@ export async function putObject(
      * `surface: "rotate"` does not place a hold, so those rows have to stay.
      */
     keepReadGate?: boolean;
-    /** Classify on another worker instead (`ClassifierHandoff`): the hosted MCP. */
-    classifierHandoff?: ClassifierHandoff;
   },
 ): Promise<{
   key: string;
@@ -986,7 +978,7 @@ export async function putObject(
       bytes,
       inspection.contentType,
       opts?.waitUntil,
-      { enforceHold: opts?.enforceHold, handoff: opts?.classifierHandoff },
+      { enforceHold: opts?.enforceHold },
     );
 
   const urls = objectPublicUrls(env, cfg, finalKey);

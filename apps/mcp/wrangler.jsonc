@@ -7,24 +7,17 @@
   // The repo-root skills/*.md served over MCP (src/skills.ts) bundle as text.
   "rules": [{ "type": "Text", "globs": ["**/*.md"], "fallthrough": true }],
   // Deploy-time guard: `wrangler deploy` fails if this secret is not set on
-  // the worker, rather than shipping a build that 503s on every BYO-storage
-  // request. Both this worker and uploads-api decrypt workspace credentials
-  // in-process, so both need the same KEK; uploads-mcp shipped without it and
-  // every BYO workspace lost storage until it was noticed. Only the current
+  // the worker. It signs the upload tickets (`sign_upload_url`, MCP File
+  // Uploads) that uploads-api verifies, so both need the same key. Only the current
   // key is listed — WORKSPACE_SECRETS_KEY_PREVIOUS is set during a rotation
   // and removed after, so requiring it would block ordinary deploys.
   // Secrets that degrade gracefully when unset (GITHUB_APP_PRIVATE_KEY,
   // GITHUB_APP_WEBHOOK_SECRET, OPENAI_APPS_CHALLENGE) are deliberately absent:
   // this list is for secrets whose absence silently breaks core function.
-  // AUTH_INTERNAL_KEY is shared with uploads-auth and uploads-api
-  // (byte-identical). This worker runs api's uploader-identity code, which
-  // sends it on AUTH service-binding calls to /internal/*. Without it every
-  // GitHub account lookup 404s and hosted MCP uploads silently lose uploader
-  // attribution and GitHub-access routing (it was missing from Nov 4 to 20).
   // Like apps/auth's list, these are worker-level; Workers Builds branch
   // previews run against production bindings and are unaffected.
   "secrets": {
-    "required": ["WORKSPACE_SECRETS_KEY", "AUTH_INTERNAL_KEY"],
+    "required": ["WORKSPACE_SECRETS_KEY"],
   },
   "vars": {
     "WEB_ORIGIN": "https://uploads.sh",
@@ -37,17 +30,9 @@
     // (AUTH_ORIGIN=http://127.0.0.1:8788, matching apps/auth's pinned dev
     // port).
     "AUTH_ORIGIN": "https://uploads.sh",
-    // GitHub App identity for the hosted put/comment path (#392) — the same
-    // App uploads-api uses; postManagedComment runs in-process on this
-    // worker, so it needs its own copy of the config. GITHUB_APP_PRIVATE_KEY
-    // is the only true secret and must be set separately:
-    //   wrangler secret put GITHUB_APP_PRIVATE_KEY --config apps/mcp/wrangler.jsonc
-    // Without all three, comment: true degrades to { reason: "app_unconfigured" }.
     // OpenAI plugin domain verification (optional until a directory draft
     // exists): wrangler secret put OPENAI_APPS_CHALLENGE --config apps/mcp/wrangler.jsonc
     // Served as text/plain at /.well-known/openai-apps-challenge.
-    "GITHUB_APP_ID": "4346270",
-    "GITHUB_APP_HOME_INSTALLATION_ID": "147814297",
   },
   "routes": [
     // Primary domain; mcp.uploads.sh is kept as a working alternate.
@@ -78,146 +63,34 @@
   // Original file and line numbers in Issues stacks. Wrangler generates the
   // maps when it bundles this worker.
   "upload_source_maps": true,
-  // Shared with uploads-api (apps/api/wrangler.jsonc): both workers serve the
-  // same tenant registry — keep the id in sync.
-  "kv_namespaces": [
-    {
-      "binding": "REGISTRY",
-      "id": "808bc1c3a86a4675b134e11b6dca303d",
-    },
-    // Uploader attribution (issue #345, parity with #340/#344): same
-    // `ghlogin:<userId>` login cache uploads-api reads/writes via
-    // uploaderTags() — same namespace id, shared cache across both workers.
-    {
-      "binding": "GITHUB_CACHE",
-      "id": "8076084dae50495ab883ec79c1c5968f",
-    },
-  ],
-  // Shared with uploads-api; migrations are managed from apps/api.
-  "d1_databases": [
-    {
-      "binding": "DB",
-      "database_name": "uploads-production",
-      "database_id": "5f73946b-edd5-414c-856c-8f9bd3c644ba",
-    },
-  ],
-  // Service binding to apps/auth (issue #345): uploaderTags() calls
-  // env.AUTH.fetch('/internal/users/:id/github-account') to resolve the
-  // linked GitHub account for OAuth-JWT-authenticated uploads — same
-  // internal route and binding style as uploads-api (see
-  // apps/api/wrangler.jsonc `services`). This worker's own JWT verification
-  // (src/oauth.ts) stays a plain JWKS fetch and does NOT use this binding.
+  // No D1, KV, or R2: every read and write goes through uploads-api over
+  // the API binding (src/api-client.ts, src/session.ts).
   "services": [
+    // JWKS for verifying OAuth access tokens (src/oauth.ts).
     {
       "binding": "AUTH",
       "service": "uploads-auth",
     },
-    // uploads-api classifies hosted `put` and `sign_upload_url` uploads
-    // (issue #1148, apps/api/src/routes/internal-classify.ts), where the
-    // OpenRouter key and the Flagship, Images, email, and Slack bindings
-    // already live, so none of them are copied here. Production only:
-    // a service binding calls production, and a preview's files live in
-    // the preview database, so previews leave uploads unclassified.
+    // uploads-api: sign-in, every tool, events, and upload hand-offs, on its
+    // relay host (`api.internal`), which only a service binding can reach.
+    // Production only: a service binding calls production uploads-api.
     {
       "binding": "API",
       "service": "uploads-api",
     },
-    // uploads-slack: the `approve` and `delete` tools end holds, and the
-    // shared code (apps/api/src/slack-hold-notify.ts) asks this worker to
-    // rewrite the Slack DMs about them. Production only, like API.
-    {
-      "binding": "SLACK",
-      "service": "uploads-slack",
-    },
   ],
-  // Per-workspace write rate limit for the put/delete tools — this worker's
-  // own budget (distinct namespace_id from uploads-api's), with the same
-  // semantics as uploads-api's WRITE_LIMITER: keyed by workspace name,
-  // 60 writes/min, per-colo, fail-open when absent. See apps/api/src/guards.ts.
-  "unsafe": {
-    "bindings": [
-      {
-        "name": "WRITE_LIMITER",
-        "type": "ratelimit",
-        "namespace_id": "1002",
-        "simple": {
-          "limit": 60,
-          "period": 60,
-        },
-      },
-    ],
-  },
-  // Shared with uploads-api: same buckets, so workspace records that name an
-  // R2 binding resolve identically on both workers.
-  "r2_buckets": [
-    {
-      "binding": "UPLOADS",
-      "bucket_name": "buildinternet-dev",
-    },
-    {
-      "binding": "UPLOADS_DEFAULT",
-      "bucket_name": "uploads-default",
-    },
-  ],
-  // Workers Previews (`npx wrangler preview` from a branch). Mirrors
-  // apps/api's previews block — the two workers must resolve the same
-  // registry, database, and buckets at the preview tier exactly as they do in
-  // production, so the ids below are the SAME ids as apps/api's previews
-  // block (the resources are created once, from that file's instructions).
-  // Bindings do NOT inherit from the production config — a preview gets only
-  // what this block lists — so the AUTH service binding (always calls
-  // production uploads-auth) and the rate limiter are repeated verbatim.
+  // Workers Previews (`npx wrangler preview` from a branch). Bindings do not
+  // inherit from the production config. A preview has no API binding, so it
+  // can serve discovery but not sign in or call tools.
   "previews": {
     "vars": {
       "WEB_ORIGIN": "https://uploads.sh",
       "AUTH_ORIGIN": "https://uploads.sh",
-      "GITHUB_APP_ID": "4346270",
-      "GITHUB_APP_HOME_INSTALLATION_ID": "147814297",
     },
-    "kv_namespaces": [
-      {
-        "binding": "REGISTRY",
-        "id": "7bb5509c12f54fd7b238c75726e63c09",
-      },
-      // Shared with production on purpose — see apps/api's previews block.
-      {
-        "binding": "GITHUB_CACHE",
-        "id": "8076084dae50495ab883ec79c1c5968f",
-      },
-    ],
-    "d1_databases": [
-      {
-        "binding": "DB",
-        "database_name": "uploads-preview",
-        "database_id": "b8c82095-b471-4e3a-8634-56e0861e43f1",
-      },
-    ],
-    "r2_buckets": [
-      {
-        "binding": "UPLOADS",
-        "bucket_name": "buildinternet-dev",
-      },
-      {
-        "binding": "UPLOADS_DEFAULT",
-        "bucket_name": "uploads-preview-default",
-      },
-    ],
     "services": [
       {
         "binding": "AUTH",
         "service": "uploads-auth",
-      },
-    ],
-    // Previews declare rate limiters via the dedicated `ratelimits` field
-    // (same values as the production `unsafe` entry above).
-    "ratelimits": [
-      {
-        "name": "WRITE_LIMITER",
-        "namespace_id": "1002",
-        "simple": {
-          "limit": 60,
-          "period": 60,
-        },
       },
     ],
   },
