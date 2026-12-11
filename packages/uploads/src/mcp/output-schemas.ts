@@ -272,8 +272,18 @@ export const approveResultSchema: JsonSchema = objectSchema(
       items: objectSchema(
         {
           key: { type: "string" },
-          action: { type: "string", enum: ["approved", "not_held"] },
+          action: { type: "string", enum: ["approved", "not_held", "failed"] },
           reason: { type: "string" },
+          /** Set when `action` is `failed`: this file's request failed and later files still ran. */
+          error: {
+            type: "object",
+            properties: {
+              message: { type: "string" },
+              code: { type: "string" },
+              status: { type: "number" },
+            },
+            required: ["message"],
+          },
         },
         ["key", "action"],
       ),
