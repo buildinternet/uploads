@@ -1,9 +1,11 @@
 # @uploads/mcp
 
 Remote MCP server for uploads.sh — a standalone Hono worker on
-`agents.uploads.sh` (with `mcp.uploads.sh` as an alternate), sibling to `apps/api`. It shares the API's bindings
-(registry KV, D1, R2 buckets) and its per-workspace bearer auth, and reuses
-the CLI package's transport-agnostic MCP core (`@buildinternet/uploads/mcp`).
+`agents.uploads.sh` (with `mcp.uploads.sh` as an alternate), sibling to `apps/api`. It has no
+D1, KV, or R2 of its own: sign-in, every tool, events, and upload hand-offs go
+to uploads-api over the `API` service binding (`src/api-client.ts`,
+`src/session.ts`), which applies the same rules as for the CLI and web. It
+reuses the CLI package's transport-agnostic MCP core (`@buildinternet/uploads/mcp`).
 `serverInfo.version` is the published CLI version, not this package's `version`.
 
 Stateless MCP Streamable HTTP: one JSON-RPC message per POST, no sessions or

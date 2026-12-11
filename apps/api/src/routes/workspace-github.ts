@@ -425,7 +425,9 @@ export const workspaceGithub = new Hono<DualAuthVars>()
   .get(
     "/:workspace/github/repo-link",
     dualWorkspaceAuth(),
-    scoped("files:read"),
+    // A write-only token needs it too: the hosted MCP routes a repo's upload
+    // to the workspace the repo is linked to before it writes.
+    anyFileScope,
     adminForSession,
     githubRepoLinkGetHandler as unknown as MiddlewareHandler<DualAuthVars>,
   )

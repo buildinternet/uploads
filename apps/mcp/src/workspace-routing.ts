@@ -10,8 +10,8 @@
  * no `choices`: their tools are left as they were, with no `workspace` argument.
  */
 import { usage, type McpTool } from "@buildinternet/uploads/mcp";
-import { findRepoLink } from "@uploads/api/github-repo-binding";
-import { loadWorkspaceRecord, type WorkspaceRecord } from "@uploads/api/workspace";
+import { AppError } from "@uploads/errors";
+import type { WorkspacePolicy } from "./session";
 
 const REPO_RE = /^[\w.-]+\/[\w.-]+$/;
 
@@ -62,10 +62,13 @@ export function chooseWorkspace(opts: {
 export function withWorkspaceRouting(
   tools: McpTool[],
   opts: {
-    env: Env;
     defaultName: string;
     choices: readonly string[] | undefined;
-    toolsFor: (record: WorkspaceRecord, name: string) => McpTool[];
+    /** Whether `repo` is linked to workspace `name` (uploads-api `github/repo-link`). */
+    linkedTo: (name: string, repo: string) => Promise<boolean>;
+    /** Workspace `name`'s policy (uploads-api `mcp/session`); throws if it is gone. */
+    policyFor: (name: string) => Promise<WorkspacePolicy>;
+    toolsFor: (policy: WorkspacePolicy, name: string) => McpTool[];
   },
 ): McpTool[] {
   // One workspace: nothing to choose, so keep the schemas (and tools/list) as they were.
@@ -87,9 +90,7 @@ export function withWorkspaceRouting(
         const repo = repoFromArgs(rest);
         // Only look the repo up when the answer could move the call.
         const repoWorkspace =
-          requested === undefined && repo
-            ? ((await findRepoLink(opts.env.DB, repo))?.workspaceName ?? null)
-            : null;
+          requested === undefined && repo ? await linkedChoice(opts, repo) : null;
         const target = chooseWorkspace({
           defaultName: opts.defaultName,
           choices: opts.choices,
@@ -97,12 +98,45 @@ export function withWorkspaceRouting(
           repoWorkspace,
         });
         if (target === opts.defaultName) return tool.handler(rest, call);
-        const record = await loadWorkspaceRecord(opts.env, target);
-        if (!record) usage(`workspace "${target}" no longer exists`);
-        const routed = opts.toolsFor(record, target).find((t) => t.name === tool.name);
+        const policy = await opts.policyFor(target).catch((err: unknown) => {
+          // An auth answer means the workspace (or this token's access to
+          // it) is gone; anything else is an outage and stays one.
+          const status = err instanceof AppError ? err.status : 0;
+          if (status === 401 || status === 403 || status === 404) {
+            usage(`workspace "${target}" no longer exists`);
+          }
+          throw err;
+        });
+        const routed = opts.toolsFor(policy, target).find((t) => t.name === tool.name);
         if (!routed) usage(`${tool.name} is not available in workspace "${target}"`);
         return routed.handler(rest, call);
       },
     };
   });
+}
+
+/**
+ * The one choice `repo` is linked to, if any. A lookup that fails stops the
+ * call: guessing "unlinked" could store the file in the wrong workspace.
+ */
+async function linkedChoice(
+  opts: {
+    choices: readonly string[] | undefined;
+    linkedTo: (name: string, repo: string) => Promise<boolean>;
+  },
+  repo: string,
+): Promise<string | null> {
+  const choices = opts.choices ?? [];
+  const linked = await Promise.all(
+    choices.map((name) =>
+      opts
+        .linkedTo(name, repo)
+        .catch(() =>
+          usage(
+            `couldn't check which workspace ${repo} is linked to; pass workspace to choose one`,
+          ),
+        ),
+    ),
+  );
+  return choices[linked.indexOf(true)] ?? null;
 }

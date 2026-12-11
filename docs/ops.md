@@ -1330,10 +1330,9 @@ errors never fail the upload. The labeler does not write `ai.tags` or
 not chips, and public file, gallery, feed, embed, and pull-request
 responses omit every `ai.*` key. They do not change who can view a file.
 
-uploads-mcp does not classify in-process. It posts the stored bytes to
-uploads-api's `POST /internal/classify` (`routes/internal-classify.ts`) over
-its `API` service binding, so the OpenRouter key and the classifier's
-Flagship, Images, email, and Slack bindings live only on uploads-api.
+Hosted MCP uploads are classified by uploads-api like any other upload:
+uploads-mcp sends every write to uploads-api over its `API` service
+binding and has no storage or classifier bindings of its own.
 
 ### One Decisions call
 

@@ -35,30 +35,19 @@ import {
 } from "@uploads/errors";
 import { reportHandledError } from "@uploads/observability";
 import { setIssueContext } from "@uploads/observability/issues";
-import {
-  loadWorkspaceRecord,
-  tokenWorkspaceAuth,
-  workspaceAuth,
-  type FileScope,
-  type WorkspaceVars,
-} from "@uploads/api/workspace";
-import { userUploaderIdentity } from "@uploads/api/uploader-identity";
+import type { FileScope } from "@uploads/api/workspace";
+import type { UploaderIdentity } from "@uploads/api/uploader-identity";
 import type { StreamedBody } from "@uploads/api/files";
 import { DEFAULT_MAX_UPLOAD_BYTES } from "@uploads/api/guards";
-import { mcpClientInfo, recordClient, userClientPrincipal } from "@uploads/api/client-activity";
+import { mcpClientInfo, type ClientInfo } from "@uploads/api/client-activity";
 import { protectedResourceMetadata, requestOrigin } from "@uploads/api/well-known";
 import { Hono, type Context, type Next } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { version as uploadsVersion } from "../../../packages/uploads/package.json";
 import { createRemoteTools, runTicketedPut } from "./tools";
 import { canSignUploadTickets, verifyUploadTicket } from "./upload-ticket";
-import {
-  FILE_SLOT_TTL_S,
-  FILES_CAPABILITY,
-  FILES_EXTENSION_ID,
-  fileSlotKey,
-  requestMayUseFiles,
-} from "./file-uploads";
+import { FILES_CAPABILITY, FILES_EXTENSION_ID, requestMayUseFiles } from "./file-uploads";
+import { fetchSession, type McpSession, type WorkspacePolicy } from "./session";
 import {
   MCP_OAUTH_AUDIENCES,
   invalidTokenChallenge,
@@ -72,6 +61,7 @@ import { registerStagedMediaResource, withStagedMediaApp } from "./staged-media-
 import { traceTools } from "./tool-spans";
 import { loadSkills } from "./skills";
 import { attachEvents } from "./events";
+import { workspaceApi, type WorkspaceApi } from "./api-client";
 import type { EventsPrincipal } from "@uploads/api/mcp-events";
 
 /**
@@ -83,6 +73,30 @@ import type { EventsPrincipal } from "@uploads/api/mcp-events";
  * uploads-api reads the same list to accept relayed tokens.
  */
 const OAUTH_AUDIENCES = MCP_OAUTH_AUDIENCES;
+
+/** Request context, set by the auth middleware from uploads-api's session answer. */
+type McpVars = {
+  Bindings: Env;
+  Variables: {
+    workspace: WorkspacePolicy;
+    workspaceName: string;
+    /** `/mcp` OAuth only: every workspace the token lists. */
+    workspaceChoices?: string[];
+    authScopes: FileScope[];
+    uploaderIdentity: UploaderIdentity;
+  };
+};
+
+function applySession(c: Context<McpVars>, session: McpSession): void {
+  c.set("workspace", session.policy);
+  c.set("workspaceName", session.workspace);
+  c.set("authScopes", session.scopes);
+  c.set("uploaderIdentity", session.uploader);
+  setIssueContext({
+    userId: session.uploader.kind === "user" ? session.uploader.userId : null,
+    workspace: session.workspace,
+  });
+}
 
 /**
  * The JSON Schema validator for `createMcpServer`'s tool registration. Built
@@ -124,7 +138,7 @@ function noWorkspaceError(): ForbiddenError {
  * token's primary `workspace` claim.
  */
 async function oauthAuth(
-  c: Context<WorkspaceVars>,
+  c: Context<McpVars>,
   token: string,
   pathWorkspace: string | undefined,
 ): Promise<Response | null> {
@@ -154,36 +168,24 @@ async function oauthAuth(
     throw noWorkspaceError();
   }
 
-  const record = workspaceName ? await loadWorkspaceRecord(c.env, workspaceName) : null;
-  // Token claims a workspace slug that no longer exists (deleted after
-  // issuance, or a claims/registry desync) — treat like any other credential
-  // that doesn't resolve, rather than inventing a third error shape.
-  if (!record || !workspaceName) throw new UnauthorizedError();
-
-  c.set("workspace", record);
-  c.set("workspaceName", workspaceName);
+  if (!workspaceName) throw new UnauthorizedError();
+  // uploads-api verifies the token again and answers the workspace's
+  // policy; a workspace deleted since issuance is its 401.
+  applySession(
+    c,
+    await fetchSession(c.env.API, `Bearer ${token}`, workspaceName, await clientInfoOf(c)),
+  );
   // `/mcp` only: calls may move to any workspace the token lists. The
   // `/:workspace/mcp` route stays pinned to its path.
   if (!pathWorkspace) {
     const choices = [...new Set([workspaceName, ...verified.workspaces])];
     if (choices.length > 1) c.set("workspaceChoices", choices);
   }
-  c.set("authScopes", verified.scopes);
-  // Uploader attribution (issue #345, parity with #340/#344): the AS signs
-  // `sub` as the Better Auth user id (see @better-auth/oauth-provider's
-  // customAccessTokenClaims call site — `sub: user?.id`, no pairwise-subject
-  // config on this AS), the same id `uploaderTags()` resolves against the
-  // internal `/users/:id/github-account` route. `tokenWorkspaceAuth`/
-  // `workspaceAuth` set the same var from `up_` tokens' `minting_user_id`.
-  const sub = typeof verified.raw.sub === "string" ? verified.raw.sub : null;
-  c.set("uploaderIdentity", userUploaderIdentity(sub));
-  if (sub) c.set("clientPrincipal", userClientPrincipal(sub));
-  setIssueContext({ userId: sub, workspace: workspaceName });
   return null;
 }
 
 /** POST /mcp: JWT-shaped bearer → OAuth verification; everything else → the existing up_ token path. */
-async function mcpBearerAuth(c: Context<WorkspaceVars>, next: Next): Promise<Response | void> {
+async function mcpBearerAuth(c: Context<McpVars>, next: Next): Promise<Response | void> {
   const token = bearerFrom(c.req.header("Authorization"));
   // No credential at all → 401 with the RFC 9728 discovery challenge; MCP
   // clients start the OAuth flow from this response's `resource_metadata`.
@@ -193,23 +195,37 @@ async function mcpBearerAuth(c: Context<WorkspaceVars>, next: Next): Promise<Res
     if (response) return response;
     return next();
   }
-  return tokenWorkspaceAuth(c, next);
+  applySession(
+    c,
+    await fetchSession(c.env.API, `Bearer ${token}`, undefined, await clientInfoOf(c)),
+  );
+  return next();
 }
 
 /** /:workspace/mcp: JWT-shaped bearer → OAuth verification scoped to the path workspace; everything else → the existing up_ token path. */
-async function workspacePathAuth(c: Context<WorkspaceVars>, next: Next): Promise<Response | void> {
+async function workspacePathAuth(c: Context<McpVars>, next: Next): Promise<Response | void> {
   const token = bearerFrom(c.req.header("Authorization"));
   if (isJwtShaped(token)) {
     const response = await oauthAuth(c, token, c.req.param("workspace"));
     if (response) return response;
     return next();
   }
-  return workspaceAuth(c, next);
+  if (!token) throw new UnauthorizedError();
+  applySession(
+    c,
+    await fetchSession(
+      c.env.API,
+      `Bearer ${token}`,
+      c.req.param("workspace"),
+      await clientInfoOf(c),
+    ),
+  );
+  return next();
 }
 
 /** Builds a fresh server for this request — same tool catalog for both eras, so they can't drift. */
 function buildServer(
-  c: Context<WorkspaceVars>,
+  c: Context<McpVars>,
   skills: SkillsExtension | undefined,
   events: EventsPrincipal | null,
   fileUploads: FileUploadsMode,
@@ -238,7 +254,17 @@ function buildServer(
   });
   if (c.get("authScopes").includes("files:read")) registerStagedMediaResource(server);
   skills?.attach(server);
-  if (events) attachEvents(server, c.env, events);
+  if (events) {
+    attachEvents(
+      server,
+      workspaceApi({
+        api: c.env.API,
+        authorization: apiAuthorizationFor(bearerFrom(c.req.header("Authorization"))),
+        workspaceName: c.get("workspaceName"),
+        resourceMetadataUrl: `${requestOrigin(c.req.url)}/.well-known/oauth-protected-resource`,
+      }),
+    );
+  }
   if (fileUploads !== "off") {
     server.server.registerCapabilities({ extensions: { [FILES_EXTENSION_ID]: FILES_CAPABILITY } });
   }
@@ -252,16 +278,26 @@ function buildServer(
  */
 type FileUploadsMode = "off" | "advertise" | "list";
 
-async function fileUploadsMode(c: Context<WorkspaceVars>): Promise<FileUploadsMode> {
+async function fileUploadsMode(c: Context<McpVars>): Promise<FileUploadsMode> {
   if (!canSignUploadTickets(c.env) || !c.get("authScopes").includes("files:write")) return "off";
   return (await requestMayUseFiles(c.req.raw)) ? "list" : "advertise";
+}
+
+/** uploads-api as the ticket's minting credential (`dualWorkspaceAuth`'s ticket lane). */
+function ticketApi(env: Env, workspaceName: string, ticket: string): WorkspaceApi {
+  return workspaceApi({
+    api: env.API,
+    authorization: `Ticket ${ticket}`,
+    workspaceName,
+    resourceMetadataUrl: "",
+  });
 }
 
 /**
  * The events principal when MCP Events apply to this request: a signed-in
  * user with `files:read`. Webhook subscriptions need a principal (SEP-3415).
  */
-function eventsPrincipal(c: Context<WorkspaceVars>): EventsPrincipal | null {
+function eventsPrincipal(c: Context<McpVars>): EventsPrincipal | null {
   const identity = c.get("uploaderIdentity");
   if (identity?.kind !== "user" || !c.get("authScopes").includes("files:read")) return null;
   return { workspace: c.get("workspaceName"), userId: identity.userId };
@@ -284,8 +320,7 @@ const MCP_MAX_REQUEST_BODY_BYTES = 100_000_000;
  * modern leg is an unreachable safety net (isLegacyRequest already claimed
  * anything that would hit it).
  */
-async function handleMcp(c: Context<WorkspaceVars>): Promise<Response> {
-  await recordMcpClient(c);
+async function handleMcp(c: Context<McpVars>): Promise<Response> {
   const skills = await loadSkills();
   const events = eventsPrincipal(c);
   const fileUploads = await fileUploadsMode(c);
@@ -346,25 +381,27 @@ function apiAuthorizationFor(bearer: string | null | undefined): string | undefi
 const CLIENT_INFO_MAX_BODY_BYTES = 64 * 1024;
 
 /**
- * Records the MCP host's clientInfo for this credential (`client_activity`,
- * surface `mcp-remote`): `params.clientInfo` on a 2025-era `initialize`, or
- * the `_meta` key the 2026-07-28 protocol repeats on every request. Reads a
- * clone of the body so the transport still gets the original, and skips
- * large bodies rather than parse megabytes of base64.
+ * The MCP host's clientInfo, which uploads-api records for this credential
+ * (`client_activity`, surface `mcp-remote`): `params.clientInfo` on a
+ * 2025-era `initialize`, or the `_meta` key the 2026-07-28 protocol repeats
+ * on every request. Reads a clone of the body so the transport still gets
+ * the original, and skips large bodies rather than parse megabytes of base64.
  */
-async function recordMcpClient(c: Context<WorkspaceVars>): Promise<void> {
+async function clientInfoOf(c: Context<McpVars>): Promise<ClientInfo | null> {
+  if (c.req.method !== "POST") return null;
+  // Runs before the credential is checked, so a body without a declared
+  // length is never buffered.
   const declared = c.req.header("Content-Length");
-  if (declared !== undefined && !(Number(declared) <= CLIENT_INFO_MAX_BODY_BYTES)) return;
+  if (declared === undefined || !(Number(declared) <= CLIENT_INFO_MAX_BODY_BYTES)) return null;
   let params: { clientInfo?: unknown; _meta?: Record<string, unknown> } | undefined;
   try {
     const text = await c.req.raw.clone().text();
-    if (text.length > CLIENT_INFO_MAX_BODY_BYTES || !text.includes("clientInfo")) return;
+    if (text.length > CLIENT_INFO_MAX_BODY_BYTES || !text.includes("clientInfo")) return null;
     params = (JSON.parse(text) as { params?: typeof params } | null)?.params;
   } catch {
-    return;
+    return null;
   }
-  const client = mcpClientInfo(params?._meta?.[CLIENT_INFO_META_KEY] ?? params?.clientInfo);
-  if (client) await recordClient(c, client);
+  return mcpClientInfo(params?._meta?.[CLIENT_INFO_META_KEY] ?? params?.clientInfo);
 }
 
 function respondError(c: Context, err: unknown): Response {
@@ -390,7 +427,7 @@ const TICKET_BUFFER_MAX_BYTES = DEFAULT_MAX_UPLOAD_BYTES;
  * and the `put` arguments — so no bearer is read here. The body goes through
  * the same `put` path as the tool, minus the comment sync.
  */
-async function handleTicketUpload(c: Context<WorkspaceVars>): Promise<Response> {
+async function handleTicketUpload(c: Context<McpVars>): Promise<Response> {
   const ticket = c.req.param("ticket") ?? "";
   const claims = await verifyUploadTicket(c.env, ticket);
   if (!claims) {
@@ -408,8 +445,6 @@ async function handleTicketUpload(c: Context<WorkspaceVars>): Promise<Response> 
   const tooLarge = () =>
     new PayloadTooLargeError(`This upload URL accepts up to ${claims.maxBytes} bytes.`);
   if (length > claims.maxBytes) throw tooLarge();
-  const record = await loadWorkspaceRecord(c.env, claims.ws);
-  if (!record) throw new UnauthorizedError();
   setIssueContext({ workspace: claims.ws });
 
   // Small bodies are buffered so they get every check `put` makes; larger
@@ -425,7 +460,9 @@ async function handleTicketUpload(c: Context<WorkspaceVars>): Promise<Response> 
   const result = await runTicketedPut(
     {
       env: c.env,
-      workspace: record,
+      // The ticket already carries this file's ceiling; uploads-api checks the
+      // workspace's own limits (and that it still exists) on the PUT.
+      workspace: { maxUploadBytes: claims.maxBytes, maxVideoUploadBytes: claims.maxBytes },
       workspaceName: claims.ws,
       // Minting required files:write; that's all a `sign_upload_url` PUT
       // does. `put`'s File Uploads ticket carries its scopes for the comment.
@@ -444,14 +481,16 @@ async function handleTicketUpload(c: Context<WorkspaceVars>): Promise<Response> 
   );
   if (claims.slot !== undefined) {
     // The retried `put` call reads this (`putFile` in tools.ts).
-    await c.env.REGISTRY.put(fileSlotKey(claims.ws, claims.slot), JSON.stringify(result), {
-      expirationTtl: FILE_SLOT_TTL_S,
-    });
+    await ticketApi(
+      c.env,
+      claims.ws,
+      ticket,
+    )(`/mcp/file-slots/${encodeURIComponent(claims.slot)}`, { method: "PUT", body: result });
   }
   return c.json(result);
 }
 
-const methodNotAllowed = (_c: Context<WorkspaceVars>) => {
+const methodNotAllowed = (_c: Context<McpVars>) => {
   throw new MethodNotAllowedError();
 };
 
@@ -494,7 +533,7 @@ function mcpServerCard() {
 }
 
 /** RFC 9728 metadata for the MCP endpoint, keyed to the request host. */
-function respondProtectedResource(c: Context<WorkspaceVars>): Response {
+function respondProtectedResource(c: Context<McpVars>): Response {
   return c.json(
     protectedResourceMetadata({
       // The protected resource is the `/mcp` endpoint itself (matches the
@@ -516,7 +555,7 @@ function respondProtectedResource(c: Context<WorkspaceVars>): Response {
   );
 }
 
-const app = new Hono<WorkspaceVars>()
+const app = new Hono<McpVars>()
   .get("/health", (c) => c.json({ ok: true }))
   .get("/robots.txt", (c) =>
     c.text(ROBOTS_TXT, 200, {

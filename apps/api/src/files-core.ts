@@ -76,13 +76,7 @@ import {
   posterGenerationAllowed,
   posterKeyFor,
 } from "./poster";
-import {
-  scheduleFileClassification,
-  type ClassifierHandoff,
-  type ClassifierWaitUntil,
-} from "./classifier";
-
-export type { ClassifierHandoff };
+import { scheduleFileClassification, type ClassifierWaitUntil } from "./classifier";
 import { HOLD_META_KEY, holdPolicyEnabled } from "./upload-hold";
 import { reholdIfHeld } from "./hosted-hold";
 import { isKeyHeld } from "./upload-hold-read";
@@ -659,8 +653,6 @@ export async function putObject(
      * `surface: "rotate"` does not place a hold, so those rows have to stay.
      */
     keepReadGate?: boolean;
-    /** Classify on another worker instead (`ClassifierHandoff`): the hosted MCP. */
-    classifierHandoff?: ClassifierHandoff;
   },
 ): Promise<{
   key: string;
@@ -986,7 +978,7 @@ export async function putObject(
       bytes,
       inspection.contentType,
       opts?.waitUntil,
-      { enforceHold: opts?.enforceHold, handoff: opts?.classifierHandoff },
+      { enforceHold: opts?.enforceHold },
     );
 
   const urls = objectPublicUrls(env, cfg, finalKey);
@@ -1279,6 +1271,64 @@ async function overlayListedVisibility(
 /** Most provider calls one single-lane list page makes while refilling. */
 const LIST_REFILL_CALLS = 4;
 
+/** Sorts after every `_internal/` key. */
+const INTERNAL_RUN_END = `${INTERNAL_KEY_PREFIX}\u{10FFFF}`;
+const AFTER_CURSOR = "after1.";
+
+function encodeAfterCursor(key: string): string {
+  return AFTER_CURSOR + btoa(String.fromCharCode(...new TextEncoder().encode(key)));
+}
+
+function decodeAfterCursor(cursor: string | undefined): string | undefined {
+  if (!cursor?.startsWith(AFTER_CURSOR)) return undefined;
+  try {
+    const bytes = Uint8Array.from(atob(cursor.slice(AFTER_CURSOR.length)), (ch) =>
+      ch.charCodeAt(0),
+    );
+    // Keep a leading U+FEFF: it is part of the key.
+    return new TextDecoder("utf-8", { fatal: false, ignoreBOM: true }).decode(bytes);
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * One R2 page starting after `startAfter` (a lane-relative key), straight
+ * from the binding: files-sdk's `list` has no `startAfter`. Keys and
+ * prefixes come back lane-relative, like files-sdk's. `nextAfter` is where
+ * the following page starts, or undefined at the end.
+ */
+async function nativeListAfter(
+  bucket: R2Bucket,
+  lanePrefix: string,
+  opts: { prefix?: string; delimiter?: string; limit: number; startAfter: string },
+): Promise<{ items: RawListedItem[]; prefixes?: string[]; nextAfter?: string }> {
+  const result = await bucket.list({
+    prefix: lanePrefix + (opts.prefix ?? ""),
+    startAfter: lanePrefix + opts.startAfter,
+    limit: opts.limit,
+    ...(opts.delimiter ? { delimiter: opts.delimiter } : {}),
+    include: ["httpMetadata", "customMetadata"],
+  });
+  const items = result.objects.map((obj) => ({
+    key: obj.key.slice(lanePrefix.length),
+    size: obj.size,
+    contentType: obj.httpMetadata?.contentType,
+    lastModified: obj.uploaded.getTime(),
+    metadata: obj.customMetadata,
+  }));
+  const prefixes = result.delimitedPrefixes.map((p) => p.slice(lanePrefix.length));
+  let nextAfter: string | undefined;
+  if (result.truncated) {
+    // Past the last object and past everything under the last folder prefix.
+    const lastKey = items.at(-1)?.key ?? "";
+    const lastPrefix = prefixes.at(-1);
+    const pastPrefix = lastPrefix === undefined ? "" : `${lastPrefix}\u{10FFFF}`;
+    nextAfter = lastKey > pastPrefix ? lastKey : pastPrefix;
+  }
+  return { items, ...(prefixes.length ? { prefixes } : {}), nextAfter };
+}
+
 export async function listObjects(
   env: Env,
   ws: WorkspaceRecord,
@@ -1300,21 +1350,51 @@ export async function listObjects(
     // after the provider applies `limit`, so a page of them would come back
     // short or empty with a cursor; keep reading, asking only for what is
     // still missing, for a few provider calls.
-    const kept: Awaited<ReturnType<typeof store.list>>["items"] = [];
-    let cursor: string | undefined = opts.cursor;
+    // An R2 binding can skip the whole `_internal/` run with `startAfter`;
+    // pages after such a skip carry an `AFTER_CURSOR` cursor instead of R2's.
+    const native = cfg.provider === "r2" ? cfg.r2Binding : undefined;
+    const lanePrefix = cfg.prefix ?? "";
+    if (opts.prefix?.startsWith(INTERNAL_KEY_PREFIX)) return { items: [], cursor: null };
+    const kept: RawListedItem[] = [];
+    let after = native ? decodeAfterCursor(opts.cursor) : undefined;
+    let cursor: string | undefined = after === undefined ? opts.cursor : undefined;
     let prefixes: string[] | undefined;
     for (let call = 0; call < LIST_REFILL_CALLS; call++) {
-      const result = await store.list({
-        prefix: opts.prefix,
-        delimiter: opts.delimiter,
-        // Folder prefixes count toward the page too.
-        limit: limit - kept.length - (prefixes?.length ?? 0),
-        cursor,
-      });
-      if (result.prefixes) prefixes = [...(prefixes ?? []), ...result.prefixes];
-      kept.push(...result.items.filter((item) => !item.key.startsWith(INTERNAL_KEY_PREFIX)));
-      cursor = result.cursor ?? undefined;
-      if (!cursor || kept.length + (prefixes?.length ?? 0) >= limit) break;
+      // Folder prefixes count toward the page too.
+      const room = limit - kept.length - (prefixes?.length ?? 0);
+      let page: { items: RawListedItem[]; prefixes?: string[] };
+      if (native && after !== undefined) {
+        const listed = await nativeListAfter(native, lanePrefix, {
+          prefix: opts.prefix,
+          delimiter: opts.delimiter,
+          limit: room,
+          startAfter: after,
+        });
+        page = listed;
+        after = listed.nextAfter;
+        cursor = after === undefined ? undefined : encodeAfterCursor(after);
+      } else {
+        const result = await store.list({
+          prefix: opts.prefix,
+          delimiter: opts.delimiter,
+          limit: room,
+          cursor,
+        });
+        page = result;
+        cursor = result.cursor ?? undefined;
+      }
+      if (page.prefixes) prefixes = [...(prefixes ?? []), ...page.prefixes];
+      kept.push(...page.items.filter((item) => !item.key.startsWith(INTERNAL_KEY_PREFIX)));
+      if (!cursor) break;
+      const lastRaw = page.items.at(-1)?.key;
+      if (native && lastRaw?.startsWith(INTERNAL_KEY_PREFIX)) {
+        // Inside the hidden run: jump past all of it instead of paging
+        // through. A key written outside the API can sort after the marker;
+        // then start after that key so the page still moves forward.
+        after = lastRaw > INTERNAL_RUN_END ? lastRaw : INTERNAL_RUN_END;
+        cursor = encodeAfterCursor(after);
+      }
+      if (kept.length + (prefixes?.length ?? 0) >= limit) break;
     }
     const shared = isSharedLane(cfg);
     return {
