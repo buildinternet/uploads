@@ -134,6 +134,28 @@ async function signOAuthToken(
 }
 
 /**
+ * Binds `env.API` to the real uploads-api worker over the same fake bindings,
+ * so tools that write through the API (`src/api-client.ts`) run its routes
+ * exactly as the service binding does in production.
+ */
+// Imported by name at runtime: typechecking uploads-api's entry against this
+// worker's Env would fail on bindings only uploads-api has.
+const API_MODULE = "@uploads/api";
+
+function bindApi(env: Env): Env {
+  const ctx = { waitUntil() {}, passThroughOnException() {}, props: {} };
+  (env as { API?: unknown }).API = {
+    fetch: async (input: RequestInfo | URL, init?: RequestInit) => {
+      const { default: apiWorker } = (await import(/* @vite-ignore */ API_MODULE)) as {
+        default: { fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> };
+      };
+      return apiWorker.fetch(new Request(input, init), env, ctx as unknown as ExecutionContext);
+    },
+  };
+  return env;
+}
+
+/**
  * Fake bindings following apps/api/test/routes-auth.test.ts: KV returns the
  * workspace record (only for the test-ws key), D1 returns a token row only
  * when configured AND the query is bound to test-ws (otherwise the legacy KV
@@ -417,6 +439,7 @@ async function makeEnv(
       ? {}
       : { OPENAI_APPS_CHALLENGE: options.openaiAppsChallenge }),
   } as unknown as Env;
+  bindApi(env);
   return { env, bucket, metadata, clientActivity };
 }
 
@@ -448,6 +471,7 @@ async function makeGalleryEnv(): Promise<{ env: Env; bucket: FakeR2Bucket }> {
     UPLOADS_DEFAULT: bucket,
     WRITE_LIMITER: { limit: async () => ({ success: true }) },
   } as unknown as Env;
+  bindApi(env);
   return { env, bucket };
 }
 
@@ -637,7 +661,7 @@ describe("hosted gallery tenant isolation", () => {
     );
     expect(betaGet).toMatchObject({
       isError: true,
-      content: [{ type: "text", text: "gallery not found" }],
+      content: [{ type: "text", text: "Gallery not found." }],
     });
     const betaFound = await callTool(
       env,
@@ -1615,7 +1639,7 @@ describe("mcp worker", () => {
       set: { app: "x" },
     });
     expect(result.isError).toBe(true);
-    expect(result.content).toEqual([{ type: "text", text: "object not found" }]);
+    expect(result.content).toEqual([{ type: "text", text: "Object not found." }]);
   });
 
   it("set_metadata rejects setting or deleting a safety flag and leaves the stored flag", async () => {
@@ -2365,6 +2389,51 @@ describe("OAuth JWT bearer (issue #224)", () => {
     expect(result.isError).toBe(false);
     expect(result.structuredContent).toMatchObject({ workspace: "test-ws", key: "shots/shot.png" });
     expect(bucket.store.has("shots/shot.png")).toBe(true);
+  });
+
+  it("relays the caller's JWT to uploads-api, which verifies it and applies its scopes", async () => {
+    const { env, metadata } = await makeEnv();
+    const writer = await signOAuthToken({
+      sub: "user-1",
+      workspace: "test-ws",
+      workspaces: ["test-ws"],
+      scope: "files:read files:write",
+    });
+    await callTool(
+      env,
+      "put",
+      { contentBase64: PNG_B64, filename: "shot.png", key: "shots/relay.png" },
+      writer,
+      "/mcp",
+    );
+    const result = await callTool(
+      env,
+      "set_metadata",
+      { key: "shots/relay.png", set: { page: "/cart" } },
+      writer,
+      "/mcp",
+    );
+    expect(result.isError).toBe(false);
+    expect(metadata.get("test-ws shots/relay.png")?.get("page")).toBe("/cart");
+
+    // A read-only token is refused by the API, and the refusal keeps the
+    // re-consent challenge an MCP client needs.
+    const reader = await signOAuthToken({
+      sub: "user-1",
+      workspace: "test-ws",
+      workspaces: ["test-ws"],
+      scope: "files:read",
+    });
+    const refused = await callTool(
+      env,
+      "set_metadata",
+      { key: "shots/relay.png", set: { page: "/checkout" } },
+      reader,
+      "/mcp",
+    );
+    expect(refused.isError).toBe(true);
+    expect(JSON.stringify(refused)).toContain("files:write");
+    expect(metadata.get("test-ws shots/relay.png")?.get("page")).toBe("/cart");
   });
 
   it("accepts a lowercase `bearer` authentication scheme (RFC 9110: schemes are case-insensitive)", async () => {

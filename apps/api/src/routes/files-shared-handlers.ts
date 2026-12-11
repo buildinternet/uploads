@@ -393,7 +393,7 @@ export async function patchFileHandler(c: Context<WorkspaceVars>) {
   if (badKey(key)) throw new ValidationError("invalid key", { code: "invalid_key" });
   const ws = c.get("workspace");
   const store = await storage(c.env, ws);
-  if (!(await store.exists(key))) throw new NotFoundError();
+  if (!(await store.exists(key))) throw new NotFoundError("Object not found.");
 
   const body = await c.req.json().catch(() => null);
   if (body === null || typeof body !== "object" || Array.isArray(body)) {
