@@ -7,7 +7,8 @@
  *
  *   GET github/media?repo=&branch=        staged files on one branch
  *   GET github/media?repo=&pr=            files attached to one pull request
- *   GET github/open-pull?repo=&branch=    the open PR for a branch, linked repos only
+ *   GET github/pull-context?repo=&branch= the open PR for a branch, and its title
+ *   GET github/pull-context?repo=&pr=     one PR's title (linked repos only)
  *   GET github/staged-scopes              repo/branch pairs with staged files
  *   GET github/staged-branches?repo=      recent staged branches in one repo
  */
@@ -16,7 +17,7 @@ import type { Context } from "hono";
 import { hydrateFeedItems, unwrapFeedMutation } from "../feed-service";
 import { normalizeFeedRepo } from "../feeds";
 import { searchFilesByNameAndMeta } from "../file-search";
-import { findOpenPullForBranch, repoBoundToWorkspace } from "../github-pull-context";
+import { findOpenPullForBranch, pullTitle, repoBoundToWorkspace } from "../github-pull-context";
 import { parseLimit } from "../query-params";
 import { listStagedScopes, recentStagedBranches } from "../staged-scopes";
 import type { WorkspaceVars } from "../workspace";
@@ -75,17 +76,22 @@ export async function githubMediaHandler(c: Context<WorkspaceVars>) {
 }
 
 /**
- * The open same-repository PR for `branch`, or `null`. GitHub is asked only
- * when the repository is linked to this workspace. `branch` is the GitHub
- * spelling: branch names are case-sensitive there.
+ * GitHub context for `put`'s auto-attach and `resolve_media_context`. With
+ * `branch=`, the one open same-repository PR for it (`null` when none or
+ * ambiguous); with `pr=`, that PR. `title` is the PR's title when found.
+ * GitHub is asked only when the repository is linked to this workspace.
+ * `branch` is the GitHub spelling: branch names are case-sensitive there.
  */
-export async function githubOpenPullHandler(c: Context<WorkspaceVars>) {
+export async function githubPullContextHandler(c: Context<WorkspaceVars>) {
   const repo = repoParam(c);
-  const branch = validateBranch(c.req.query("branch"));
+  const explicit = prParam(c.req.query("pr"));
+  const branch = explicit === undefined ? validateBranch(c.req.query("branch")) : undefined;
   if (!(await repoBoundToWorkspace(c.env, repo, c.get("workspaceName")))) {
-    return c.json({ pr: null, linked: false });
+    return c.json({ linked: false, pr: null, title: null });
   }
-  return c.json({ pr: await findOpenPullForBranch(c.env, repo, branch), linked: true });
+  const pr = explicit ?? (await findOpenPullForBranch(c.env, repo, branch!));
+  const title = pr === null ? null : await pullTitle(c.env, repo, pr);
+  return c.json({ linked: true, pr, title: title ?? null });
 }
 
 export async function githubStagedScopesHandler(c: Context<WorkspaceVars>) {

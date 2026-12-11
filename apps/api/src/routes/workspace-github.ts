@@ -99,7 +99,7 @@ import {
 import { githubUnstageHandler } from "./github-unstage";
 import {
   githubMediaHandler,
-  githubOpenPullHandler,
+  githubPullContextHandler,
   githubStagedBranchesHandler,
   githubStagedScopesHandler,
 } from "./github-media";
@@ -342,11 +342,11 @@ export const workspaceGithub = new Hono<DualAuthVars>()
     githubMediaHandler as unknown as MiddlewareHandler<DualAuthVars>,
   )
   .get(
-    "/:workspace/github/open-pull",
+    "/:workspace/github/pull-context",
     dualWorkspaceAuth(),
     heavyRead,
     scoped("files:read"),
-    githubOpenPullHandler as unknown as MiddlewareHandler<DualAuthVars>,
+    githubPullContextHandler as unknown as MiddlewareHandler<DualAuthVars>,
   )
   .get(
     "/:workspace/github/staged-scopes",

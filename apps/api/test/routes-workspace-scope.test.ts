@@ -872,9 +872,9 @@ describe("hosted MCP reads", () => {
     expect(branches.branches.map((b) => b.branch)).toEqual(["old"]);
   });
 
-  it("github/open-pull answers null for a repo not linked to this workspace", async () => {
+  it("github/pull-context answers null for a repo not linked to this workspace", async () => {
     expect(
-      await getJson("/v1/workspaces/alpha/github/open-pull?repo=acme/app&branch=feat"),
-    ).toEqual({ pr: null, linked: false });
+      await getJson("/v1/workspaces/alpha/github/pull-context?repo=acme/app&branch=feat"),
+    ).toEqual({ linked: false, pr: null, title: null });
   });
 });
