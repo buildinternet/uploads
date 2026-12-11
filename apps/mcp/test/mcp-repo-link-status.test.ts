@@ -8,6 +8,7 @@
  */
 import { beforeAll, describe, expect, it } from "vitest";
 import app from "../src/index";
+import { bindApi } from "./bind-api";
 import { sha256Hex, type WorkspaceRecord } from "@uploads/api/workspace";
 
 const TOKEN = "up_test-ws_legacy-token-value";
@@ -129,6 +130,7 @@ async function makeEnv(
     DB: makeDb(links, scopedToken),
     // No UPLOADS binding on purpose: this tool never touches storage.
   } as unknown as Env;
+  bindApi(env);
   return { env, links };
 }
 

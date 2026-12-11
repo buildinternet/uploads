@@ -68,53 +68,30 @@ import {
   SEARCH_DOCS_INPUT_SCHEMA,
   runSearchDocsTool,
 } from "@buildinternet/uploads/mcp";
-import { AppError, NotFoundError, RateLimitedError, ValidationError } from "@uploads/errors";
+import { AppError, ValidationError } from "@uploads/errors";
 import { attachmentCommentTarget } from "@uploads/api/delete-auth";
 import type { UnstageResult } from "@uploads/api/github-unstage";
 import type { PostCommentResult } from "@uploads/api/github-comment-service";
 import type { PromoteResult } from "@uploads/api/github-promote-service";
 import type { AttachExistingResponse } from "@uploads/api/github-attach-service";
-import {
-  getFileMetadata,
-  listFacets,
-  validateMetadataEntries,
-  validateMetadataFilters,
-} from "@uploads/api/file-metadata";
-import {
-  clampSearchLimit,
-  normalizeSearchName,
-  searchFilesByNameAndMeta,
-} from "@uploads/api/file-search";
+import { validateMetadataEntries, validateMetadataFilters } from "@uploads/api/file-metadata";
+import { clampSearchLimit } from "@uploads/api/file-search";
 import { mintingUserIdOf, type UploaderIdentity } from "@uploads/api/uploader-identity";
-import { deriveRepoBinding, findRepoLink, type GhKeyMode } from "@uploads/api/github-repo-binding";
+import type { GhKeyMode } from "@uploads/api/github-repo-binding";
 import {
   findOpenPullForBranch,
   pullTitle,
   repoBoundToWorkspace,
 } from "@uploads/api/github-pull-context";
 import { parseExternalReference } from "@uploads/api/external-references";
-import { publicUrl, storage, storageConfig } from "@uploads/api/storage";
+import { badKey, finalizeUploadKey, putObject, type StreamedBody } from "@uploads/api/files";
 import {
-  badKey,
-  finalizeUploadKey,
-  listObjects,
-  putObject,
-  type StreamedBody,
-} from "@uploads/api/files";
-import {
-  allowWrite,
   contentTypeFromKey,
   isGatedContentType,
   maxBytesForContentType,
   uploadLimits,
 } from "@uploads/api/guards";
-import { usageWithLimits } from "@uploads/api/budget";
-import { reconcileWorkspaceUsage } from "@uploads/api/reconcile";
-import { purgeExpiredObjects } from "@uploads/api/retention";
-import { getWorkspaceUsage } from "@uploads/api/usage";
 import type { FileScope, WorkspaceRecord } from "@uploads/api/workspace";
-import { projectHold } from "@uploads/api/upload-hold";
-import { effectiveHold } from "@uploads/api/upload-hold-read";
 import { activityReadTools } from "./activity-tools";
 import { recentStagedBranches } from "@uploads/api/staged-scopes";
 import { stagedMediaReadTools } from "./staged-media-tools";
@@ -477,13 +454,6 @@ function createRemoteToolkit(ctx: RemoteToolContext) {
     if (!ctx.authScopes.includes(scope)) {
       throw insufficientScopeError(ctx.resourceMetadataUrl, scope);
     }
-  }
-
-  async function requireWriteBudget(): Promise<void> {
-    // Mirrors the REST API's writeRateLimit middleware (guards.ts): not
-    // usage() — over-budget is not a caller mistake. Typed so the ticketed
-    // PUT route answers 429.
-    if (!(await allowWrite(env, workspaceName))) throw new RateLimitedError("rate limit exceeded");
   }
 
   /**
@@ -1645,11 +1615,15 @@ function createRemoteToolkit(ctx: RemoteToolContext) {
       },
       async handler(args) {
         requireScope("files:read");
-        return listObjects(env, workspace, {
-          prefix: optString(args, "prefix"),
-          limit: optPosInt(args, "limit"),
-          cursor: optString(args, "cursor"),
+        const page = await api<{ files: unknown[]; cursor: string | null }>("/files", {
+          query: {
+            prefix: optString(args, "prefix"),
+            limit: optPosInt(args, "limit")?.toString(),
+            cursor: optString(args, "cursor"),
+            metadata: "0",
+          },
         });
+        return { items: page.files, cursor: page.cursor };
       },
     },
     ...activityReadTools({ env, workspace, workspaceName, requireScope }),
@@ -1717,7 +1691,13 @@ function createRemoteToolkit(ctx: RemoteToolContext) {
         const attachment =
           /^gh\/(?:[^/]+\/[^/]+|private\/[0-9a-f]{32})\/(?:pull|issues)\/[1-9][0-9]*\//.test(key);
         // Read before the delete: a private-prefix key names its repo only in `gh.repo`.
-        const metadata = attachment ? await getFileMetadata(env.DB, workspaceName, key) : undefined;
+        const metadata = attachment
+          ? await api<{ metadata: Record<string, string> }>(`/files/${keyPath(key)}`, {
+              query: { metadata: "1" },
+            })
+              .then((read) => read.metadata)
+              .catch(() => undefined)
+          : undefined;
         // The API decides who may delete (`assertDeleteAllowed`) and rate-limits.
         const result = await api<Record<string, unknown>>(`/files/${keyPath(key)}`, {
           method: "DELETE",
@@ -1919,13 +1899,9 @@ function createRemoteToolkit(ctx: RemoteToolContext) {
         requireScope("files:read");
         const key = requiredString(args, "key");
         if (badKey(key)) usage("invalid key");
-        const metadata = await getFileMetadata(env.DB, workspaceName, key);
-        const view = await effectiveHold(env, workspaceName, key, metadata);
-        // A held file's bytes may have left the bucket; its rows still answer.
-        if (view.hold !== "pending" && !(await (await storage(env, workspace)).exists(key))) {
-          throw new NotFoundError("object not found");
-        }
-        return { metadata: projectHold(metadata, view) };
+        // A held file's bytes may have left the bucket; uploads-api still
+        // answers from its rows.
+        return api(`/files/${keyPath(key)}`, { query: { metadata: "1" } });
       },
     },
     {
@@ -2090,27 +2066,22 @@ function createRemoteToolkit(ctx: RemoteToolContext) {
         }
         // Shares the count cap + key-format checks with the REST list endpoint's meta.* filters.
         if (hasMeta) validateMetadataFilters(filters);
-        const nameTerm = rawName === undefined ? undefined : normalizeSearchName(rawName);
-        const pageSize = clampSearchLimit(optPosInt(args, "limit"));
-        const [cfg, result] = await Promise.all([
-          storageConfig(env, workspace),
-          searchFilesByNameAndMeta(env, workspace, workspaceName, {
-            filters: hasMeta ? filters : undefined,
-            nameTerm,
+        const result = await api<{
+          items: { key: string; url: string; metadata: Record<string, string> }[];
+          truncated: boolean;
+          cursor: string | null;
+        }>("/files/search", {
+          query: {
+            ...Object.fromEntries(Object.entries(filters).map(([k, v]) => [`meta.${k}`, v])),
+            name: rawName,
             prefix: optString(args, "prefix"),
-            pageSize,
-            ...(optString(args, "cursor") ? { cursor: optString(args, "cursor")! } : {}),
-          }),
-        ]);
-        const items = result.matches.map((match) => ({
-          key: match.key,
-          url: publicUrl(cfg, match.key),
-          metadata: match.metadata,
-        }));
-        // Meta-only keeps the pre-#528 shape (no truncated). `cursor` was
-        // always present and always null; it now carries the continuation
-        // token when more pages exist (issue #829 §4).
-        if (nameTerm === undefined) return { items, cursor: result.cursor };
+            limit: clampSearchLimit(optPosInt(args, "limit")),
+            cursor: optString(args, "cursor"),
+          },
+        });
+        const items = result.items.map(({ key, url, metadata }) => ({ key, url, metadata }));
+        // Meta-only keeps the pre-#528 shape (no truncated).
+        if (rawName === undefined) return { items, cursor: result.cursor };
         return { items, cursor: result.cursor, truncated: result.truncated };
       },
     },
@@ -2134,7 +2105,7 @@ function createRemoteToolkit(ctx: RemoteToolContext) {
       },
       async handler(args) {
         requireScope("files:read");
-        return listFacets(env.DB, workspaceName, optString(args, "key"));
+        return api("/files/facets", { query: { key: optString(args, "key") } });
       },
     },
     {
@@ -2159,8 +2130,10 @@ function createRemoteToolkit(ctx: RemoteToolContext) {
         requireScope("files:read");
         const repo = requiredString(args, "repo");
         if (!validRepoGrammar(repo)) usage("repo must be owner/name");
-        const link = await findRepoLink(env.DB, repo);
-        return { binding: deriveRepoBinding(link, workspaceName) };
+        const { binding } = await api<{ binding: string }>("/github/repo-link", {
+          query: { repo },
+        });
+        return { binding };
       },
     },
     {
@@ -2177,8 +2150,13 @@ function createRemoteToolkit(ctx: RemoteToolContext) {
       },
       async handler() {
         requireScope("files:read");
-        const snapshot = await getWorkspaceUsage(env.DB, workspaceName);
-        return usageWithLimits(snapshot, workspace);
+        const {
+          scopes: _scopes,
+          plan: _plan,
+          storage: _storage,
+          ...usage
+        } = await api<Record<string, unknown>>("/usage");
+        return usage;
       },
     },
     {
@@ -2195,12 +2173,7 @@ function createRemoteToolkit(ctx: RemoteToolContext) {
       },
       async handler() {
         requireScope("files:write");
-        await requireWriteBudget();
-        const result = await reconcileWorkspaceUsage(env, workspace, workspaceName);
-        return {
-          ...result,
-          usage: usageWithLimits(result.usage, workspace),
-        };
+        return api("/usage/reconcile", { method: "POST" });
       },
     },
     {
@@ -2217,16 +2190,7 @@ function createRemoteToolkit(ctx: RemoteToolContext) {
       },
       async handler() {
         requireScope("files:delete");
-        await requireWriteBudget();
-        const result = await purgeExpiredObjects(env, workspace, workspaceName);
-        if ("skipped" in result) return result;
-        return {
-          ...result,
-          reconcile: {
-            ...result.reconcile,
-            usage: usageWithLimits(result.reconcile.usage, workspace),
-          },
-        };
+        return api("/usage/purge-expired", { method: "POST" });
       },
     },
     {

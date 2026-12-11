@@ -21,7 +21,12 @@ import {
   hydrateFeedItems,
   unwrapFeedMutation,
 } from "../feed-service";
-import { findFeedByScope, normalizeFeedNumber, normalizeFeedRepo } from "../feeds";
+import {
+  findFeedByScope,
+  normalizeFeedNumber,
+  normalizeFeedPath,
+  normalizeFeedRepo,
+} from "../feeds";
 import { parseFileTypeQuery, parseSinceQuery, parseSurfaceQuery } from "../file-type-sql";
 import {
   backfillPrActivityState,
@@ -51,7 +56,7 @@ import {
 import { heavyReadRateLimit } from "../read-limits";
 import { THUMB_META_KEYS, toThumbItem } from "../scope-service";
 import type { PullsResponse, ReposResponse, ScopeFilesResponse } from "../scope-wire";
-import { storageConfig } from "../storage";
+import { objectPublicUrls, storageConfig } from "../storage";
 import { requireScope } from "../workspace";
 
 const THUMBNAIL_LIMIT = 4;
@@ -154,9 +159,11 @@ export async function pullsHandler(c: Context<DualAuthVars>) {
   const allStored = page.rows.every(
     (row) => storedTitleFor(linkedRepos, row.repo, row.title) !== null,
   );
+  // `titles=0` (the hosted MCP's `list_activity`) keeps the stored titles and
+  // asks GitHub nothing.
   const lookup = resolvePullTitles(
     c.env,
-    page.rows.map((row) => row.ref),
+    c.req.query("titles") === "0" ? [] : page.rows.map((row) => row.ref),
     linkedRepos,
     allStored ? STORED_TITLE_WAIT_MS : undefined,
   );
@@ -295,6 +302,10 @@ export async function scopeFilesHandler(c: Context<DualAuthVars>) {
   const type = parseFileTypeQuery(c.req.query("type"));
   const surface = parseSurfaceQuery(c.req.query("surface"));
   const since = parseSinceQuery(c.req.query("since"));
+  // Exact `path` tag match (the hosted MCP's `list_repo_files`).
+  const rawPath = c.req.query("path");
+  const path =
+    rawPath === undefined ? undefined : unwrapFeedMutation(normalizeFeedPath(rawPath)).value;
   const cursor = decodeScopeCursor(c.req.query("cursor"));
   const limit = parseLimit(c.req.query("limit"), SCOPE_DEFAULT_LIMIT, SCOPE_MAX_LIMIT);
   // `privateCount=0` skips the count. On a large repo it costs a key scan plus
@@ -303,11 +314,52 @@ export async function scopeFilesHandler(c: Context<DualAuthVars>) {
   const wantsPrivateCount = !cursor && c.req.query("privateCount") !== "0";
   const scope = { workspace, repo, ...(number > 0 ? { number } : {}) };
 
+  // `hydrate=0` (the hosted MCP's `list_repo_files`): the tagged rows and
+  // their URLs only, with no per-object storage read, feed, or private count.
+  if (c.req.query("hydrate") === "0") {
+    const [rows, cfg] = await Promise.all([
+      boundedDataRead(
+        c,
+        () =>
+          prScopeQuery(db, {
+            ...scope,
+            ...(path ? { path } : {}),
+            type,
+            surface,
+            since,
+            cursor,
+            limit,
+          }),
+        { name: "d1_scope_files" },
+      ),
+      storageConfig(c.env, record),
+    ]);
+    return c.json({
+      repo,
+      number: number > 0 ? number : null,
+      items: rows.items.map((item) => ({
+        key: item.key,
+        ...objectPublicUrls(c.env, cfg, item.key),
+        updatedAt: item.updatedAt,
+        metadata: item.metadata,
+      })),
+      nextCursor: rows.nextCursor ? encodeScopeCursor(rows.nextCursor) : null,
+    });
+  }
+
   const [page, pullRow, feed, linkedRepos] = await boundedDataRead(
     c,
     () =>
       Promise.all([
-        prScopeQuery(db, { ...scope, type, surface, since, cursor, limit }),
+        prScopeQuery(db, {
+          ...scope,
+          ...(path ? { path } : {}),
+          type,
+          surface,
+          since,
+          cursor,
+          limit,
+        }),
         number > 0 ? getPrActivityRow(db, workspace, repo, number) : Promise.resolve(null),
         findFeedByScope(db, workspace, repo, "", number),
         linkedRepoSet(db, workspace),
@@ -324,6 +376,7 @@ export async function scopeFilesHandler(c: Context<DualAuthVars>) {
     !(
       page.nextCursor === null &&
       type === undefined &&
+      path === undefined &&
       surface === undefined &&
       since === undefined
     );

@@ -796,3 +796,85 @@ describe("GET /v1/workspaces/:ws/scope/:owner/:repo/files", () => {
     expect(beta).toMatchObject({ items: [], liveLink: null, privateCount: 0 });
   });
 });
+
+describe("hosted MCP reads", () => {
+  const staged = (branch: string): Record<string, string> => ({
+    "gh.repo": "acme/app",
+    "gh.kind": "branch",
+    "gh.branch": branch,
+    "gh.status": "staged",
+  });
+
+  it("scope files with hydrate=0 returns tagged rows and URLs, filtered by path", async () => {
+    await seedObject("gh/acme/app/pull/1/a.png", { ...prMeta("acme/app", 1), path: "/settings" });
+    await seedObject("gh/acme/app/pull/1/b.png", { ...prMeta("acme/app", 1), path: "/billing" });
+    const body = await getJson<{
+      items: { key: string; url: string; metadata: Record<string, string> }[];
+      nextCursor: string | null;
+    }>("/v1/workspaces/alpha/scope/acme/app/files?hydrate=0&number=1&path=/settings");
+    expect(body.items.map((item) => item.key)).toEqual(["gh/acme/app/pull/1/a.png"]);
+    expect(body.items[0]!.url).toContain("gh/acme/app/pull/1/a.png");
+    expect(body.items[0]!.metadata.path).toBe("/settings");
+    expect(body.nextCursor).toBeNull();
+  });
+
+  it("pulls with titles=0 asks GitHub nothing", async () => {
+    await putShot("alpha", "gh/acme/app/pull/1/one.png", prMeta("acme/app", 1));
+    const calls: string[] = [];
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      calls.push(String(input));
+      return new Response("{}", { status: 404 });
+    }) as typeof fetch;
+    try {
+      const body = await getJson<PullsResponse>("/v1/workspaces/alpha/pulls?thumbnails=0&titles=0");
+      expect(body.pulls.map((pull) => pull.number)).toEqual([1]);
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+    expect(calls).toEqual([]);
+  });
+
+  it("github/media pages one branch's staged files or one PR's files, with tags by key", async () => {
+    await seedObject("gh/acme/app/branch/feat/a.png", staged("feat"));
+    await seedObject("gh/acme/app/branch/other/b.png", staged("other"));
+    await seedObject("gh/acme/app/pull/4/c.png", prMeta("acme/app", 4));
+    const branch = await getJson<{
+      items: { objectKey: string }[];
+      metadata: Record<string, Record<string, string>>;
+      cursor: string | null;
+    }>("/v1/workspaces/alpha/github/media?repo=acme/app&branch=FEAT");
+    expect(branch.items.map((item) => item.objectKey)).toEqual(["gh/acme/app/branch/feat/a.png"]);
+    expect(branch.metadata["gh/acme/app/branch/feat/a.png"]!["gh.branch"]).toBe("feat");
+    const pull = await getJson<{ items: { objectKey: string }[] }>(
+      "/v1/workspaces/alpha/github/media?repo=acme/app&pr=4",
+    );
+    expect(pull.items.map((item) => item.objectKey)).toEqual(["gh/acme/app/pull/4/c.png"]);
+    expect((await errorOf("/v1/workspaces/alpha/github/media?repo=acme/app")).status).toBe(400);
+    expect(
+      (await errorOf("/v1/workspaces/alpha/github/media?repo=acme/app&branch=x&pr=1")).status,
+    ).toBe(400);
+  });
+
+  it("github/staged-scopes and staged-branches list staged branches", async () => {
+    await seedObject("gh/acme/app/branch/feat/a.png", staged("feat"));
+    await seedObject("gh/acme/app/branch/old/b.png", staged("old"));
+    const scopes = await getJson<{ scopes: { repo: string; branch: string }[] }>(
+      "/v1/workspaces/alpha/github/staged-scopes",
+    );
+    expect(scopes.scopes).toEqual([
+      { repo: "acme/app", branch: "feat" },
+      { repo: "acme/app", branch: "old" },
+    ]);
+    const branches = await getJson<{ branches: { branch: string }[] }>(
+      "/v1/workspaces/alpha/github/staged-branches?repo=acme/app&exclude=feat",
+    );
+    expect(branches.branches.map((b) => b.branch)).toEqual(["old"]);
+  });
+
+  it("github/pull-context answers null for a repo not linked to this workspace", async () => {
+    expect(
+      await getJson("/v1/workspaces/alpha/github/pull-context?repo=acme/app&branch=feat"),
+    ).toEqual({ linked: false, pr: null, title: null });
+  });
+});
