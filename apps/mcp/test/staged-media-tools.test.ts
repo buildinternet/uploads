@@ -3,6 +3,7 @@ import { SqliteD1 } from "../../api/test/helpers/sqlite-d1";
 import { FakeR2Bucket } from "@uploads/storage/test/fake-r2";
 import type { WorkspaceRecord } from "@uploads/api/workspace";
 import { stagedMediaReadTools } from "../src/staged-media-tools";
+import { handlerApi } from "./handler-api";
 import {
   stagedPreviewUrl,
   type AttachedMediaPage,
@@ -40,7 +41,7 @@ function fixture(workspaceName = "test-ws") {
   const env = { DB: sqlite, UPLOADS: bucket } as unknown as Env;
   const requireScope = vi.fn();
   const toolsFor = (name = workspaceName) =>
-    stagedMediaReadTools({ env, workspace, workspaceName: name, requireScope });
+    stagedMediaReadTools({ api: handlerApi(env, workspace, name), requireScope });
   const call = async (
     name: string,
     args: Record<string, unknown>,

@@ -152,7 +152,8 @@ export async function pullsHandler(c: Context<DualAuthVars>) {
       { name: "d1_pulls_list" },
     ),
     linkedRepoSet(db, workspace),
-    storageConfig(c.env, c.get("workspace")),
+    // Only thumbnails need storage; a names-only read works without it.
+    withThumbnails ? storageConfig(c.env, c.get("workspace")) : null,
   ]);
   // Stale-while-revalidate: when every row can show its stored title, wait
   // only for cache hits. GitHub misses resolve after the response.
@@ -224,7 +225,7 @@ export async function pullsHandler(c: Context<DualAuthVars>) {
         title: info?.title ?? storedTitleFor(linkedRepos, row.repo, row.title),
         state: info?.state ?? row.state,
         lastMediaAt: row.lastMediaAt,
-        thumbnails: (thumbs[index] ?? []).map((item) => toThumbItem(c.env, cfg, item)),
+        thumbnails: (thumbs[index] ?? []).map((item) => toThumbItem(c.env, cfg!, item)),
       };
     }),
     nextCursor: page.nextCursor ? encodeScopeCursor(page.nextCursor) : null,
@@ -250,7 +251,7 @@ export async function reposHandler(c: Context<DualAuthVars>) {
     boundedDataRead(c, () => listWorkspaceRepos(db, workspace, { cursor, limit, since }), {
       name: "d1_repos_list",
     }),
-    storageConfig(c.env, c.get("workspace")),
+    namesOnly ? null : storageConfig(c.env, c.get("workspace")),
   ]);
   const repos = page.repos.map((row) => row.repo);
   const [openCounts, thumbs] = namesOnly
@@ -276,7 +277,7 @@ export async function reposHandler(c: Context<DualAuthVars>) {
       repo: row.repo,
       lastUpdatedAt: row.lastUpdatedAt,
       openPullCount: openCounts.get(row.repo) ?? 0,
-      thumbnails: (thumbs[index] ?? []).map((item) => toThumbItem(c.env, cfg, item)),
+      thumbnails: (thumbs[index] ?? []).map((item) => toThumbItem(c.env, cfg!, item)),
     })),
     nextCursor: page.nextCursor ? encodeScopeCursor(page.nextCursor) : null,
   };

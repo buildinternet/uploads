@@ -58,7 +58,13 @@
  *    reuse of that one. Moved verbatim from `routes/me.ts`; `/me` now
  *    forwards.
  */
-import { ForbiddenError, NotFoundError, ValidationError } from "@uploads/errors";
+import {
+  ForbiddenError,
+  InsufficientScopeError,
+  NotFoundError,
+  ValidationError,
+} from "@uploads/errors";
+import { insufficientScopeMessage } from "../scope-message";
 import { Hono, type Context, type Handler, type MiddlewareHandler } from "hono";
 import {
   dualWorkspaceAuth,
@@ -103,7 +109,7 @@ import {
   githubStagedBranchesHandler,
   githubStagedScopesHandler,
 } from "./github-media";
-import { heavyReadRateLimit } from "../read-limits";
+import { heavyReadRateLimit, readRateLimit } from "../read-limits";
 import { githubBranchRenameHandler } from "./github-branch-rename";
 import { githubPromoteHandler } from "./github-promote";
 import { dbFor } from "../db-session";
@@ -164,6 +170,14 @@ function scoped(scope: Parameters<typeof requireScope>[0]): MiddlewareHandler<Du
 }
 const rateLimited = writeRateLimit as unknown as MiddlewareHandler<DualAuthVars>;
 const heavyRead = heavyReadRateLimit as unknown as MiddlewareHandler<DualAuthVars>;
+const normalRead = readRateLimit as unknown as MiddlewareHandler<DualAuthVars>;
+const anyFileScope: MiddlewareHandler<DualAuthVars> = async (c, next) => {
+  const scopes = c.get("authScopes");
+  if (!scopes.includes("files:read") && !scopes.includes("files:write")) {
+    throw new InsufficientScopeError("files:read", insufficientScopeMessage("files:read"));
+  }
+  await next();
+};
 const adminForSession = requireSessionAdmin();
 
 /**
@@ -344,8 +358,9 @@ export const workspaceGithub = new Hono<DualAuthVars>()
   .get(
     "/:workspace/github/pull-context",
     dualWorkspaceAuth(),
-    heavyRead,
-    scoped("files:read"),
+    normalRead,
+    // `put` resolves a branch to its PR here, so a write-only token may ask too.
+    anyFileScope,
     githubPullContextHandler as unknown as MiddlewareHandler<DualAuthVars>,
   )
   .get(

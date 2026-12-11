@@ -31,4 +31,14 @@ describe("listObjects hides server-owned keys", () => {
     const listing = await listObjects(env, ws, { prefix: "gh/" });
     expect(listing.items.map((i) => i.key)).toEqual([gh.key]);
   });
+
+  it("fills a page past hidden keys instead of returning it short", async () => {
+    // `_internal/` sorts before lowercase keys, so a limit-1 page used to be
+    // the hidden poster alone: empty items plus a cursor.
+    const { env, ws } = makePosterEnv();
+    const video = await putObject(env, ws, "videos/clip.mp4", MP4, WORKSPACE);
+
+    const listing = await listObjects(env, ws, { limit: 1 });
+    expect(listing.items.map((i) => i.key)).toEqual([video.key]);
+  });
 });

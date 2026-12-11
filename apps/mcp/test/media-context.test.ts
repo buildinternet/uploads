@@ -1,7 +1,14 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { SqliteD1 } from "../../api/test/helpers/sqlite-d1";
 import { repoInstallationToken } from "../../api/src/github-app";
-import { resolveMediaContext } from "../src/media-context";
+import { resolveMediaContext as resolveWithApi } from "../src/media-context";
+import { handlerApi } from "./handler-api";
+
+const resolveMediaContext = (env: Env, workspaceName: string, args: Record<string, unknown>) =>
+  resolveWithApi(
+    handlerApi(env, { provider: "r2", bucket: "b", binding: "UPLOADS" } as never, workspaceName),
+    args,
+  );
 
 vi.mock("../../api/src/github-app", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../api/src/github-app")>()),

@@ -876,5 +876,29 @@ describe("hosted MCP reads", () => {
     expect(
       await getJson("/v1/workspaces/alpha/github/pull-context?repo=acme/app&branch=feat"),
     ).toEqual({ linked: false, pr: null, title: null });
+    // A non-ASCII branch can still be looked up (only staging metadata is ASCII-only).
+    expect(
+      await getJson("/v1/workspaces/alpha/github/pull-context?repo=acme/app&branch=feature/%C3%A9"),
+    ).toEqual({ linked: false, pr: null, title: null });
+  });
+
+  it("github/pull-context answers a write-only token, which put uses", async () => {
+    const writeOnly = "write-only-token";
+    sqlite.db
+      .prepare(
+        `INSERT INTO auth_tokens (id, workspace, token_hash, scopes, created_at)
+         VALUES ('w', 'alpha', ?, ?, '2026-07-10T00:00:00.000Z')`,
+      )
+      .run(await sha256Hex(writeOnly), JSON.stringify(["files:write"]));
+    const headers = { Authorization: `Bearer ${writeOnly}` };
+    const context = await request(
+      "/v1/workspaces/alpha/github/pull-context?repo=acme/app&branch=feat",
+      { headers },
+    );
+    expect(context.status).toBe(200);
+    const media = await request("/v1/workspaces/alpha/github/media?repo=acme/app&branch=feat", {
+      headers,
+    });
+    expect(media.status).toBe(403);
   });
 });

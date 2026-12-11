@@ -1,3 +1,4 @@
+import { mcpSession, workspaceMcp } from "./routes/mcp-host";
 import { AppError, NotFoundError } from "@uploads/errors";
 import { reportHandledError } from "@uploads/observability";
 import { Hono } from "hono";
@@ -144,6 +145,9 @@ export const app = new Hono<WorkspaceVars>()
   // (no trailing segment), so `workspaceAuth` never runs for it — this route
   // brings its own session auth. See routes/tokens.ts.
   .route("/v1/tokens", tokens)
+  // Hosted MCP plumbing, relay host only (routes/mcp-host.ts).
+  .route("/v1/mcp", mcpSession)
+  .route("/v1/workspaces", workspaceMcp)
   .route("/v1/workspaces", workspaces)
   // Canonical dual-auth files vertical (issue #613 phase 1):
   // `/v1/workspaces/:workspace/files*`, session cookie OR bearer token. Same

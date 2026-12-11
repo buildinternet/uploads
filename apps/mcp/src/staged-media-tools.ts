@@ -6,18 +6,25 @@ import {
   usage,
   type McpTool,
 } from "@buildinternet/uploads/mcp";
-import { searchFilesByNameAndMeta } from "@uploads/api/file-search";
-import { hydrateFeedItems } from "@uploads/api/feed-service";
-import { listStagedScopes } from "@uploads/api/staged-scopes";
-import type { FileScope, WorkspaceRecord } from "@uploads/api/workspace";
-import { stagedMediaResponse, stagedMediaOutputSchemas } from "./staged-media-response";
+import type { FeedItemDto } from "@uploads/api/scope-wire";
+import type { FileScope } from "@uploads/api/workspace";
+import type { WorkspaceApi } from "./api-client";
+import {
+  stagedMediaResponse,
+  stagedMediaOutputSchemas,
+  type StagedScopePage,
+} from "./staged-media-response";
 import { mediaPr, mediaScope, resolveMediaContext } from "./media-context";
 
 interface StagedToolContext {
-  env: Env;
-  workspace: WorkspaceRecord;
-  workspaceName: string;
+  api: WorkspaceApi;
   requireScope: (scope: FileScope) => void;
+}
+
+interface MediaPage {
+  items: FeedItemDto[];
+  metadata: Record<string, Record<string, string>>;
+  cursor: string | null;
 }
 
 function limitValue(args: Record<string, unknown>, fallback: number, maximum: number): number {
@@ -27,7 +34,11 @@ function limitValue(args: Record<string, unknown>, fallback: number, maximum: nu
 }
 
 export function stagedMediaReadTools(ctx: StagedToolContext): McpTool[] {
-  const { env, workspace, workspaceName, requireScope } = ctx;
+  const { api, requireScope } = ctx;
+  const mediaPage = (args: Record<string, unknown>, query: Record<string, string | number>) =>
+    api<MediaPage>("/github/media", {
+      query: { ...query, limit: limitValue(args, 24, 50), cursor: optString(args, "cursor") },
+    });
   return [
     {
       name: "list_staged_media",
@@ -58,26 +69,11 @@ export function stagedMediaReadTools(ctx: StagedToolContext): McpTool[] {
       async handler(args) {
         requireScope("files:read");
         const { repo, branch } = mediaScope(args);
-        const page = await searchFilesByNameAndMeta(env, workspace, workspaceName, {
-          filters: {
-            "gh.repo": repo,
-            "gh.kind": "branch",
-            "gh.branch": branch,
-            "gh.status": "staged",
-          },
-          pageSize: limitValue(args, 24, 50),
-          cursor: optString(args, "cursor"),
-        });
-        const hydrated = await hydrateFeedItems(
-          env,
-          { ...workspace, name: workspaceName },
-          page.matches,
-          { audience: "public", requirePublicUrls: false },
-        );
+        const page = await mediaPage(args, { repo, branch });
         return stagedMediaResponse(
           { repo, branch },
-          hydrated,
-          new Map(page.matches.map((match) => [match.key, match.metadata])),
+          page.items,
+          new Map(Object.entries(page.metadata)),
           page.cursor,
         );
       },
@@ -104,7 +100,7 @@ export function stagedMediaReadTools(ctx: StagedToolContext): McpTool[] {
       outputSchema: stagedMediaOutputSchemas.resolve_media_context,
       async handler(args) {
         requireScope("files:read");
-        return resolveMediaContext(env, workspaceName, args);
+        return resolveMediaContext(api, args);
       },
     },
     {
@@ -135,22 +131,12 @@ export function stagedMediaReadTools(ctx: StagedToolContext): McpTool[] {
         const { repo, branch } = mediaScope(args);
         const pr = mediaPr(args);
         if (pr === undefined) usage("pr must be an explicit positive pull-request number");
-        const page = await searchFilesByNameAndMeta(env, workspace, workspaceName, {
-          filters: { "gh.repo": repo, "gh.kind": "pull", "gh.number": String(pr) },
-          pageSize: limitValue(args, 24, 50),
-          cursor: optString(args, "cursor"),
-        });
-        const hydrated = await hydrateFeedItems(
-          env,
-          { ...workspace, name: workspaceName },
-          page.matches,
-          { audience: "public", requirePublicUrls: false },
-        );
+        const page = await mediaPage(args, { repo, pr });
         return {
           ...stagedMediaResponse(
             { repo, branch },
-            hydrated,
-            new Map(page.matches.map((match) => [match.key, match.metadata])),
+            page.items,
+            new Map(Object.entries(page.metadata)),
             page.cursor,
           ),
           pr,
@@ -177,9 +163,8 @@ export function stagedMediaReadTools(ctx: StagedToolContext): McpTool[] {
       outputSchema: stagedMediaOutputSchemas.list_staged_scopes,
       async handler(args) {
         requireScope("files:read");
-        return listStagedScopes(env, workspaceName, {
-          cursor: optString(args, "cursor"),
-          limit: limitValue(args, 100, 200),
+        return api<StagedScopePage>("/github/staged-scopes", {
+          query: { cursor: optString(args, "cursor"), limit: limitValue(args, 100, 200) },
         });
       },
     },

@@ -6,6 +6,7 @@
  */
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import app from "../src/index";
+import { bindApi } from "./bind-api";
 import { sha256Hex, type WorkspaceRecord } from "@uploads/api/workspace";
 import { SqliteD1 } from "../../api/test/helpers/sqlite-d1";
 import { FakeR2Bucket } from "@uploads/storage/test/fake-r2";
@@ -194,6 +195,7 @@ async function makeEnv(opts: { writeOnlyToken?: boolean } = {}) {
     DB: sqlite,
     UPLOADS: new FakeR2Bucket(),
   } as unknown as Env;
+  bindApi(env);
   return { env, sqlite };
 }
 
