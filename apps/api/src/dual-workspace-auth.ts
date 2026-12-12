@@ -20,8 +20,10 @@ import { MCP_OAUTH_AUDIENCES, isJwtShaped, jwksFetcherFor, verifyOAuthJwt } from
 import { INTERNAL_API_HOST } from "./routes/internal-slack";
 import { verifyUploadTicket } from "./upload-ticket";
 import { userUploaderIdentity } from "./uploader-identity";
+import { COLLABORATOR_SCOPES, isRepoCollaboratorRequest } from "./repo-collaborator";
 import {
   loadWorkspaceRecord,
+  type WorkspaceRecord,
   workspaceAuth,
   workspaceGovernanceAuth,
   type GovernanceVars,
@@ -143,7 +145,10 @@ export function dualWorkspaceAuth(): MiddlewareHandler<DualAuthVars> {
  * The token is verified here, not trusted from uploads-mcp: signature,
  * issuer, and an MCP audience, the same checks uploads-mcp ran
  * (apps/mcp/src/index.ts `oauthAuth`). The path workspace must be one the
- * token lists. Any failure is a uniform 401.
+ * token lists, or, for one repo's files and comment, a workspace that repo
+ * is linked to where the token's user can write to it on GitHub
+ * (repo-collaborator.ts). The collaborator case keeps only `files:read` and
+ * `files:write`. Any other failure is a uniform 401.
  */
 async function relayedOAuthAuth(c: Context<DualAuthVars>, token: string): Promise<void> {
   // The issuer is `${AUTH_ORIGIN}/api/auth` in uploads-mcp; it is served
@@ -155,14 +160,20 @@ async function relayedOAuthAuth(c: Context<DualAuthVars>, token: string): Promis
     jwksFetcher: jwksFetcherFor(c.env),
   });
   const name = c.req.param("workspace");
-  if (!verified || !name || !verified.workspaces.includes(name)) throw new UnauthorizedError();
+  if (!verified || !name) throw new UnauthorizedError();
+  const sub = typeof verified.raw.sub === "string" ? verified.raw.sub : null;
+  const listed = verified.workspaces.includes(name);
+  // Only a user can be a collaborator; a token without `sub` stays in its list.
+  if (!listed && !sub) throw new UnauthorizedError();
   const record = await loadWorkspaceRecord(c.env, name);
   if (!record) throw new UnauthorizedError();
+  if (!listed && !(await isRepoCollaboratorRequest(c, sub!, name, record))) {
+    throw new UnauthorizedError();
+  }
 
-  const sub = typeof verified.raw.sub === "string" ? verified.raw.sub : null;
   c.set("workspace", record);
   c.set("workspaceName", name);
-  c.set("authScopes", verified.scopes);
+  c.set("authScopes", listed ? verified.scopes : collaboratorScopes(verified.scopes));
   c.set("authSource", "oauth");
   c.set("authPrincipal", `oauth-user:${sub ?? "unknown"}`);
   c.set("uploaderIdentity", userUploaderIdentity(sub));
@@ -204,6 +215,7 @@ async function relayedTicketAuth(c: Context<DualAuthVars>, ticket: string): Prom
   if (!record) throw new UnauthorizedError();
 
   const userId = claims.who.kind === "user" ? claims.who.userId : null;
+  if (userId) await requireTicketAccess(c, userId, name, record);
   c.set("workspace", record);
   c.set("workspaceName", name);
   c.set(
@@ -225,6 +237,35 @@ async function relayedTicketAuth(c: Context<DualAuthVars>, ticket: string): Prom
   c.set("uploaderIdentity", claims.who);
   if (userId) c.set("clientPrincipal", userClientPrincipal(userId));
   setIssueContext({ userId, workspace: name });
+}
+
+/** `scopes` cut to what a repo-collaborator grant can carry. */
+function collaboratorScopes<S extends string>(scopes: readonly S[]): S[] {
+  return scopes.filter((s) => (COLLABORATOR_SCOPES as readonly string[]).includes(s));
+}
+
+/**
+ * A user's ticket acts only where its user could act with a bearer: as a
+ * member, or as a collaborator on one repo's files and comment. uploads-mcp
+ * signs tickets after routing a call, so this re-checks the routing rather
+ * than trusting it. Saving the `put` result to the ticket's own slot is
+ * always allowed: `putSlotHandler` checks the ticket names that slot.
+ */
+async function requireTicketAccess(
+  c: Context<DualAuthVars>,
+  userId: string,
+  name: string,
+  record: WorkspaceRecord,
+): Promise<void> {
+  const rest = new URL(c.req.url).pathname.split("/").slice(4);
+  if (c.req.method === "PUT" && rest[0] === "mcp" && rest[1] === "file-slots") return;
+  try {
+    await memberWorkspaceOr404(c.env, userId, name);
+    return;
+  } catch (err) {
+    if (!(err instanceof NotFoundError)) throw err;
+  }
+  if (!(await isRepoCollaboratorRequest(c, userId, name, record))) throw new UnauthorizedError();
 }
 
 /**

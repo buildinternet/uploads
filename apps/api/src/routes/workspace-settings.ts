@@ -53,9 +53,12 @@ import { allowWrite } from "../guards";
 import {
   adminWorkspaceOr403,
   memberWorkspaceOr404,
+  membersForOrg,
+  orgForWorkspace,
   subscriptionForOrg,
   type MyWorkspace,
 } from "../org-workspaces";
+import { outsideUploaders, type OutsideUploader } from "../outside-uploaders";
 import { resolveRepoCommentOptions, workspaceCommentDefaults } from "../repo-comment-config";
 import { sealCredentialFieldsStrict } from "../secrets";
 import { selfServeWorkspaceRecord } from "../self-serve-defaults";
@@ -522,7 +525,8 @@ type SwitchKey =
   | "pdfPosterEnabled"
   | "videoPosterEnabled"
   | "classifyUploads"
-  | "holdFlaggedUploads";
+  | "holdFlaggedUploads"
+  | "repoCollaboratorAccess";
 
 /** `GET`/`PATCH /:workspace/poster-settings` — admin/owner only. */
 const posterSettings = switchSettings(["pdfPosterEnabled", "videoPosterEnabled"] as const);
@@ -550,6 +554,37 @@ export const classifierSettingsPatchHandler = classifierSettings.patch;
 export type ClassifierSettingsResponse = ReturnType<typeof classifierSettings.response> & {
   available: boolean;
 };
+
+/**
+ * `GET`/`PATCH /:workspace/access-settings` — admin/owner only.
+ * `repoCollaboratorAccess` lets people who can write to a linked repo on
+ * GitHub upload for it without being members (`repo-collaborator.ts`).
+ * `outsideUploaders` lists who uploaded here lately without being a member,
+ * or is null when the member list can't be read.
+ */
+const accessSettings = switchSettings(
+  ["repoCollaboratorAccess"] as const,
+  async (env, _record, name) => ({ outsideUploaders: await outsideUploadersOrNull(env, name) }),
+);
+export const accessSettingsGetHandler = accessSettings.get;
+export const accessSettingsPatchHandler = accessSettings.patch;
+
+/** Wire type for `/:workspace/access-settings`. Type-only. */
+export type AccessSettingsResponse = ReturnType<typeof accessSettings.response> & {
+  outsideUploaders: OutsideUploader[] | null;
+};
+
+async function outsideUploadersOrNull(env: Env, name: string): Promise<OutsideUploader[] | null> {
+  try {
+    const org = await orgForWorkspace(env, name);
+    if (!org) return null;
+    const members = await membersForOrg(env, org.slug);
+    return await outsideUploaders(dbFor(env), name, new Set(members.map((m) => m.userId)));
+  } catch (err) {
+    console.error({ event: "outside_uploaders_failed", workspace: name, err });
+    return null;
+  }
+}
 
 /**
  * `GET /:workspace/storage` — admin/owner only, readable regardless of
@@ -1385,6 +1420,8 @@ export const workspaceSettings = new Hono<SettingsVars>()
   .patch("/:workspace/comment-settings", sessionAdminGate(), commentSettingsPatchHandler)
   .get("/:workspace/poster-settings", sessionAdminGate(), posterSettingsGetHandler)
   .patch("/:workspace/poster-settings", sessionAdminGate(), posterSettingsPatchHandler)
+  .get("/:workspace/access-settings", sessionAdminGate(), accessSettingsGetHandler)
+  .patch("/:workspace/access-settings", sessionAdminGate(), accessSettingsPatchHandler)
   .get("/:workspace/classifier-settings", sessionAdminGate(), classifierSettingsGetHandler)
   .patch("/:workspace/classifier-settings", sessionAdminGate(), classifierSettingsPatchHandler)
   .get("/:workspace/comment-preview", sessionAdminGate(), commentPreviewHandler)

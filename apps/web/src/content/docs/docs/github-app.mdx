@@ -15,6 +15,7 @@ toc:
   - { id: check, label: Check for visuals }
   - { id: permissions, label: Permissions & events }
   - { id: bindings, label: Repo bindings }
+  - { id: repo-collaborators, label: Repo collaborators }
   - { id: self-healing, label: Self-healing comments }
   - { id: without-it, label: Without the App }
 ---
@@ -237,6 +238,28 @@ with `uploads github link --status`.
   verifies live against GitHub that the calling token's linked GitHub account can push to it. Tokens
   with no linked GitHub identity can't make first claims (they still work on repos already bound to
   them), and repos bound before this check existed keep working.
+
+</section>
+
+<section id="repo-collaborators">
+
+## Repo collaborators <a class="anchor" data-pagefind-ignore href="#repo-collaborators" aria-label="Link to this section">#</a>
+
+People who can push to a bound repo don't need to join its workspace to add screenshots. If their
+uploads.sh account is linked to a GitHub account with write, maintain, or admin access to the repo,
+the CLI and the hosted MCP send their uploads for that repo to its workspace.
+
+A repo collaborator can:
+
+- Upload, stage, and list files under the repo's own keys.
+- Update the managed comment and promote staged files on the repo's PRs.
+
+A repo collaborator can't see the workspace's other files, delete files, approve held files, or
+change settings. Their uploads count toward the workspace's storage.
+
+Workspace admins turn this off under **Settings → Access**. The same page lists everyone who uploaded
+in the last 30 days without being a member. Access follows GitHub: a few minutes after someone loses
+write access to the repo, their uploads to it stop.
 
 </section>
 

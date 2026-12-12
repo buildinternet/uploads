@@ -122,6 +122,7 @@ export type AccountSectionId = "workspaces" | "profile" | "developers" | "connec
 /** Settings sub-nav, in sidebar order. `comment` is the settings root. */
 const SETTINGS_SUBNAV: { id: WorkspaceSettingsSubpage; label: string }[] = [
   { id: "comment", label: "GitHub" },
+  { id: "access", label: "Access" },
   { id: "slack", label: "Slack" },
   { id: "previews", label: "Previews" },
   { id: "ai-labels", label: "AI labels" },

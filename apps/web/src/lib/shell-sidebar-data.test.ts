@@ -141,14 +141,16 @@ describe("accountNavSections", () => {
     const nested = settings[0]!.items.filter((i) => i.nested);
     expect(nested.map((i) => i.label)).toEqual([
       "GitHub",
+      "Access",
       "Slack",
       "Previews",
       "AI labels",
       "Service tokens",
     ]);
-    expect(nested.map((i) => i.current)).toEqual([false, false, false, false, true]);
+    expect(nested.map((i) => i.current)).toEqual([false, false, false, false, false, true]);
     expect(nested[0]!.href).toBe("/account/workspaces/acme/settings");
-    expect(nested[3]!.href).toBe("/account/workspaces/acme/settings/ai-labels");
+    expect(nested[1]!.href).toBe("/account/workspaces/acme/settings/access");
+    expect(nested[4]!.href).toBe("/account/workspaces/acme/settings/ai-labels");
   });
 
   it("marks the comment sub-page current on the settings root", () => {
@@ -158,7 +160,7 @@ describe("accountNavSections", () => {
       section: "workspaces",
     });
     const nested = sections[0]!.items.filter((i) => i.nested);
-    expect(nested.map((i) => i.current)).toEqual([true, false, false, false, false]);
+    expect(nested.map((i) => i.current)).toEqual([true, false, false, false, false, false]);
   });
 
   it("encodes the workspace slug in hrefs", () => {

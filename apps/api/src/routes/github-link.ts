@@ -20,10 +20,10 @@ import {
   type RepoLink,
 } from "../github-repo-links";
 import { writeRateLimit } from "../guards";
-import { requireScope, type WorkspaceVars } from "../workspace";
+import { loadWorkspaceRecord, requireScope, type WorkspaceVars } from "../workspace";
 import { jsonBody } from "./json-body";
 import { dbFor } from "../db-session";
-import { hasRepoWriteAccess } from "../repo-collaborator";
+import { hasRepoWriteAccess, repoCollaboratorAccessOn } from "../repo-collaborator";
 import { mintingUserIdOf } from "../uploader-identity";
 import { membershipsForUser, workspacesFromMembership } from "../org-workspaces";
 
@@ -79,8 +79,8 @@ export async function githubLinkGetHandler(c: Context<WorkspaceVars>) {
 // silences anything but a clean 200.
 //
 // The one exception to "never say to whom": when the caller's own account
-// is a member of the owning workspace, or can write to the repo on GitHub,
-// "other" also carries `workspace`, so the CLI can send the upload there
+// is a member of the owning workspace, or can write to the repo on GitHub
+// and that workspace allows repo collaborators, "other" also carries `workspace`, so the CLI can send the upload there
 // with the same token (a personal token acts in every workspace its user
 // belongs to, and for one repo's uploads in the workspace that repo is
 // linked to; see `workspaceAuthWith` and repo-collaborator.ts).
@@ -92,17 +92,37 @@ export async function githubRepoLinkGetHandler(c: Context<WorkspaceVars>) {
   const binding = deriveRepoBinding(link, workspaceName);
   if (binding === "other" && link) {
     const userId = mintingUserIdOf(c.get("uploaderIdentity"));
-    // Members, and anyone who can write to the repo on GitHub (they may
-    // upload for it there, see repo-collaborator.ts).
+    // Members, and anyone who can write to the repo on GitHub where the
+    // workspace allows it (they may upload for it there, see repo-collaborator.ts).
     if (
       userId &&
       ((await isMemberOf(c.env, userId, link.workspaceName)) ||
-        (await hasRepoWriteAccess(c.env, repo, userId).catch(() => false)))
+        (await collaboratorMayUpload(c.env, repo, userId, link.workspaceName)))
     ) {
       return c.json({ binding, workspace: link.workspaceName });
     }
   }
   return c.json({ binding });
+}
+
+/**
+ * Whether `userId` may upload for `repo` in `workspace` as a GitHub
+ * collaborator: the workspace allows it and they can write to the repo.
+ * Advisory, like `isMemberOf`: any failure reads as no.
+ */
+async function collaboratorMayUpload(
+  env: Env,
+  repo: string,
+  userId: string,
+  workspace: string,
+): Promise<boolean> {
+  try {
+    const record = await loadWorkspaceRecord(env, workspace);
+    if (!record || !repoCollaboratorAccessOn(record)) return false;
+    return await hasRepoWriteAccess(env, repo, userId);
+  } catch {
+    return false;
+  }
 }
 
 /** Advisory membership check: an auth outage reads as "not a member". */

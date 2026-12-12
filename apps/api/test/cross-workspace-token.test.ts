@@ -47,6 +47,8 @@ async function setup(opts: {
   repoLinkedTo?: string;
   /** Seeds the cached GitHub write-access answer for user-1 on REPO. */
   canWrite?: boolean;
+  /** OTHER sets `repoCollaboratorAccess: false`. */
+  collaboratorsOff?: boolean;
 }) {
   const db = new UsageFakeD1();
   const tokenHash = await sha256Hex(TOKEN);
@@ -95,7 +97,10 @@ async function setup(opts: {
         key === `ws:${HOME}`
           ? record(HOME)
           : key === `ws:${OTHER}`
-            ? record(OTHER)
+            ? {
+                ...record(OTHER),
+                ...(opts.collaboratorsOff ? { repoCollaboratorAccess: false } : {}),
+              }
             : null) as unknown as KVNamespace["get"],
     },
     DB: db,
@@ -277,6 +282,17 @@ describe("GitHub collaborators who aren't members", () => {
     expect(res.status).toBe(403);
   });
 
+  it("are refused, and not told the workspace, when it turned collaborator access off", async () => {
+    const { env } = await setup({
+      memberOf: [HOME],
+      repoLinkedTo: OTHER,
+      canWrite: true,
+      collaboratorsOff: true,
+    });
+    expect((await repoLink(env, OTHER)).status).toBe(403);
+    expect(await (await repoLink(env, HOME)).json()).toEqual({ binding: "other" });
+  });
+
   it("learn the repo's workspace from the repo link", async () => {
     const { env } = await setup({ memberOf: [HOME], repoLinkedTo: OTHER, canWrite: true });
     const res = await repoLink(env, HOME);
@@ -285,10 +301,15 @@ describe("GitHub collaborators who aren't members", () => {
 });
 
 describe("isRepoCollaboratorRequest", () => {
-  async function allowed(method: string, path: string, body?: unknown) {
+  async function allowed(
+    method: string,
+    path: string,
+    body?: unknown,
+    ws: WorkspaceRecord = record(OTHER),
+  ) {
     const { env } = await setup({ memberOf: [], repoLinkedTo: OTHER, canWrite: true });
     const probe = new Hono<{ Bindings: Env }>().all("*", async (c) =>
-      c.json(await isRepoCollaboratorRequest(c, "user-1", OTHER)),
+      c.json(await isRepoCollaboratorRequest(c, "user-1", OTHER, ws)),
     );
     const res = await probe.request(
       path,
@@ -315,6 +336,28 @@ describe("isRepoCollaboratorRequest", () => {
         `/v1/${OTHER}/galleries/by-reference?provider=github&coordinate=${encodeURIComponent(`${REPO}#3`)}`,
       ),
     ).toBe(true);
+  });
+
+  it("allows the hosted MCP's session and saved-upload reads for the repo", async () => {
+    const q = `repo=${encodeURIComponent(REPO)}`;
+    expect(await allowed("GET", `/v1/workspaces/${OTHER}/mcp/session?${q}`)).toBe(true);
+    expect(await allowed("GET", `/v1/workspaces/${OTHER}/mcp/file-slots/s1?${q}`)).toBe(true);
+    expect(await allowed("GET", `/v1/workspaces/${OTHER}/mcp/session`)).toBe(false);
+    expect(
+      await allowed(
+        "GET",
+        `/v1/workspaces/${OTHER}/mcp/session?repo=${encodeURIComponent("relay/other")}`,
+      ),
+    ).toBe(false);
+    expect(await allowed("POST", `/v1/workspaces/${OTHER}/mcp/events/subscribe?${q}`)).toBe(false);
+  });
+
+  it("refuses everything once the workspace turns collaborator access off", async () => {
+    const off = { ...record(OTHER), repoCollaboratorAccess: false };
+    expect(
+      await allowed("PUT", `/v1/${OTHER}/files/gh/relay/site/pull/3/a.png`, undefined, off),
+    ).toBe(false);
+    expect(await allowed("POST", `/v1/${OTHER}/github/comment`, { repo: REPO }, off)).toBe(false);
   });
 
   it("refuses everything else", async () => {

@@ -6,8 +6,15 @@
  * or when its `repo` is bound to one, so a person in two workspaces gets
  * the right one per repo without a second connector.
  *
+ * A call whose `repo` is linked to a workspace the user isn't in can still
+ * run there when uploads-api says the user may upload for that repo as a
+ * GitHub collaborator (`collaboratorWorkspace`, from `/github/repo-link`).
+ * uploads-api checks every request of the routed call again, so this only
+ * picks the workspace; it grants nothing.
+ *
  * `up_` tokens, the `/<workspace>/mcp` route and single-workspace users have
- * no `choices`: their tools are left as they were, with no `workspace` argument.
+ * no `choices`: their tools get no `workspace` argument, and only move by
+ * `repo` to a collaborator workspace (when `collaboratorWorkspace` is set).
  */
 import { usage, type McpTool } from "@buildinternet/uploads/mcp";
 import { AppError } from "@uploads/errors";
@@ -54,51 +61,62 @@ export function chooseWorkspace(opts: {
   return defaultName;
 }
 
+type RoutingOptions = {
+  defaultName: string;
+  choices: readonly string[] | undefined;
+  /** Whether `repo` is linked to workspace `name` (uploads-api `github/repo-link`). */
+  linkedTo: (name: string, repo: string) => Promise<boolean>;
+  /**
+   * The workspace `repo` is linked to, when the user isn't a member there
+   * but may upload for the repo as a GitHub collaborator; else null. Unset
+   * on routes pinned to one workspace.
+   */
+  collaboratorWorkspace?: (repo: string) => Promise<string | null>;
+  /**
+   * Workspace `name`'s policy (uploads-api `mcp/session`); throws if it is
+   * gone. `repo` is the call's, which a collaborator's session needs.
+   */
+  policyFor: (name: string, repo?: string) => Promise<WorkspacePolicy>;
+  toolsFor: (policy: WorkspacePolicy, name: string) => McpTool[];
+};
+
 /**
  * Wraps each tool so a call can run in another workspace: adds the optional
- * `workspace` argument and, when the chosen workspace differs from the
- * default, runs the same tool built for that workspace via `toolsFor`.
+ * `workspace` argument (with two or more choices) and, when the chosen
+ * workspace differs from the default, runs the same tool built for that
+ * workspace via `toolsFor`.
  */
-export function withWorkspaceRouting(
-  tools: McpTool[],
-  opts: {
-    defaultName: string;
-    choices: readonly string[] | undefined;
-    /** Whether `repo` is linked to workspace `name` (uploads-api `github/repo-link`). */
-    linkedTo: (name: string, repo: string) => Promise<boolean>;
-    /** Workspace `name`'s policy (uploads-api `mcp/session`); throws if it is gone. */
-    policyFor: (name: string) => Promise<WorkspacePolicy>;
-    toolsFor: (policy: WorkspacePolicy, name: string) => McpTool[];
-  },
-): McpTool[] {
-  // One workspace: nothing to choose, so keep the schemas (and tools/list) as they were.
-  if (!opts.choices || opts.choices.length < 2) return tools;
+export function withWorkspaceRouting(tools: McpTool[], opts: RoutingOptions): McpTool[] {
+  const choosable = (opts.choices?.length ?? 0) >= 2;
+  // Nothing to choose and no repo routing: keep the schemas (and tools/list) as they were.
+  if (!choosable && !opts.collaboratorWorkspace) return tools;
   return tools.map((tool) => {
     const schema = tool.inputSchema as { properties?: Record<string, unknown> };
     if (!schema.properties || "workspace" in schema.properties) return tool;
+    // Repo routing only applies to tools that take a repo.
+    if (!choosable && !("repo" in schema.properties) && !("github" in schema.properties)) {
+      return tool;
+    }
     return {
       ...tool,
-      inputSchema: {
-        ...tool.inputSchema,
-        properties: { ...schema.properties, workspace: WORKSPACE_ARG_SCHEMA },
-      },
+      inputSchema: choosable
+        ? {
+            ...tool.inputSchema,
+            properties: { ...schema.properties, workspace: WORKSPACE_ARG_SCHEMA },
+          }
+        : tool.inputSchema,
       async handler(args, call) {
-        const { workspace: requested, ...rest } = args;
+        // Without choices the tool has no `workspace` argument to read.
+        const { workspace: requested, ...rest } = choosable
+          ? args
+          : { workspace: undefined, ...args };
         if (requested !== undefined && typeof requested !== "string") {
           usage("workspace must be a string");
         }
         const repo = repoFromArgs(rest);
-        // Only look the repo up when the answer could move the call.
-        const repoWorkspace =
-          requested === undefined && repo ? await linkedChoice(opts, repo) : null;
-        const target = chooseWorkspace({
-          defaultName: opts.defaultName,
-          choices: opts.choices,
-          requested,
-          repoWorkspace,
-        });
+        const target = await routeCall(opts, requested, repo);
         if (target === opts.defaultName) return tool.handler(rest, call);
-        const policy = await opts.policyFor(target).catch((err: unknown) => {
+        const policy = await opts.policyFor(target, repo ?? undefined).catch((err: unknown) => {
           // An auth answer means the workspace (or this token's access to
           // it) is gone; anything else is an outage and stays one.
           const status = err instanceof AppError ? err.status : 0;
@@ -113,6 +131,44 @@ export function withWorkspaceRouting(
       },
     };
   });
+}
+
+/**
+ * Which workspace a call runs in: `chooseWorkspace` over the user's own
+ * workspaces, else the repo's collaborator workspace, else the default.
+ */
+async function routeCall(
+  opts: RoutingOptions,
+  requested: string | undefined,
+  repo: string | null,
+): Promise<string> {
+  const allowed = opts.choices ?? [opts.defaultName];
+  if (requested !== undefined && !allowed.includes(requested)) {
+    // Naming the repo's collaborator workspace is allowed too.
+    if (repo && (await collaboratorChoice(opts, repo)) === requested) return requested;
+    return chooseWorkspace({ defaultName: opts.defaultName, choices: opts.choices, requested });
+  }
+  // Only look the repo up when the answer could move the call.
+  const repoWorkspace = requested === undefined && repo ? await linkedChoice(opts, repo) : null;
+  const target = chooseWorkspace({
+    defaultName: opts.defaultName,
+    choices: opts.choices,
+    requested,
+    repoWorkspace,
+  });
+  if (requested !== undefined || repoWorkspace || !repo) return target;
+  const collaborator = await collaboratorChoice(opts, repo);
+  return collaborator && !allowed.includes(collaborator) ? collaborator : target;
+}
+
+/** The repo's collaborator workspace, if any. A failed lookup stops the call, like `linkedChoice`. */
+async function collaboratorChoice(opts: RoutingOptions, repo: string): Promise<string | null> {
+  if (!opts.collaboratorWorkspace) return null;
+  return opts
+    .collaboratorWorkspace(repo)
+    .catch(() =>
+      usage(`couldn't check which workspace ${repo} is linked to; pass workspace to choose one`),
+    );
 }
 
 /**
