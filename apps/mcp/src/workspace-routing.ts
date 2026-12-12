@@ -73,6 +73,12 @@ type RoutingOptions = {
    */
   collaboratorWorkspace?: (repo: string) => Promise<string | null>;
   /**
+   * Tools a collaborator's call may be routed for: the ones whose API calls
+   * the collaborator grant allows (repo-collaborator.ts). Others stay in the
+   * user's own workspaces. Unset means every tool that takes a repo.
+   */
+  collaboratorTools?: ReadonlySet<string>;
+  /**
    * Workspace `name`'s policy (uploads-api `mcp/session`); throws if it is
    * gone. `repo` is the call's, which a collaborator's session needs.
    */
@@ -93,10 +99,14 @@ export function withWorkspaceRouting(tools: McpTool[], opts: RoutingOptions): Mc
   return tools.map((tool) => {
     const schema = tool.inputSchema as { properties?: Record<string, unknown> };
     if (!schema.properties || "workspace" in schema.properties) return tool;
-    // Repo routing only applies to tools that take a repo.
-    if (!choosable && !("repo" in schema.properties) && !("github" in schema.properties)) {
-      return tool;
-    }
+    // Repo routing only applies to tools that take a repo and that the
+    // collaborator grant covers.
+    const collaborates =
+      !!opts.collaboratorWorkspace &&
+      ("repo" in schema.properties || "github" in schema.properties) &&
+      (opts.collaboratorTools?.has(tool.name) ?? true);
+    if (!choosable && !collaborates) return tool;
+    const routing = collaborates ? opts : { ...opts, collaboratorWorkspace: undefined };
     return {
       ...tool,
       inputSchema: choosable
@@ -114,7 +124,7 @@ export function withWorkspaceRouting(tools: McpTool[], opts: RoutingOptions): Mc
           usage("workspace must be a string");
         }
         const repo = repoFromArgs(rest);
-        const target = await routeCall(opts, requested, repo);
+        const target = await routeCall(routing, requested, repo);
         if (target === opts.defaultName) return tool.handler(rest, call);
         const policy = await opts.policyFor(target, repo ?? undefined).catch((err: unknown) => {
           // An auth answer means the workspace (or this token's access to

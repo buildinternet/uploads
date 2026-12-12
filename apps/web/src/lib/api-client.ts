@@ -2092,6 +2092,7 @@ function toAccessSettings(body: unknown): AccessSettings | null {
   const b = body as Record<string, unknown>;
   if (typeof b.repoCollaboratorAccess !== "boolean") return null;
   const list = b.outsideUploaders;
+  if (list === undefined) return { repoCollaboratorAccess: b.repoCollaboratorAccess };
   if (list !== null && !Array.isArray(list)) return null;
   const outsideUploaders =
     list === null

@@ -52,7 +52,9 @@ export async function outsideUploaders(
   const { results } = await db
     .prepare(
       `SELECT u.meta_value AS user_id,
-              MAX(l.meta_value) AS login,
+              -- Bare column: SQLite takes it from the row MAX(u.updated_at)
+              -- picked, so this is the login on the latest upload.
+              l.meta_value AS login,
               COUNT(*) AS uploads,
               MAX(u.updated_at) AS last_at
        FROM file_metadata u

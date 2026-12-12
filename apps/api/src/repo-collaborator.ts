@@ -144,7 +144,10 @@ async function repoForRequest(c: Context, rest: string[]): Promise<string | null
   }
 
   if (section === "github" && tail.length === 1) {
-    if (method === "GET" && tail[0] === "repo-link") return c.req.query("repo") ?? null;
+    // The repo's link, and its open PR for a branch (an upload's PR lookup).
+    if (method === "GET" && (tail[0] === "repo-link" || tail[0] === "pull-context")) {
+      return c.req.query("repo") ?? null;
+    }
     if (method === "POST" && COLLABORATOR_GITHUB_POSTS.has(tail[0]!)) {
       // Hono caches the parsed body, so the route reads it again for free.
       const body = await c.req.json<unknown>().catch(() => null);

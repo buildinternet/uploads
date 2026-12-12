@@ -45,11 +45,12 @@ const tip = {
       <div class="setting-group mt-6">
         <h3 class="setting-group__title">Uploads from outside the workspace</h3>
         <p class="setting-group__note muted">
-          People who uploaded in the last 30 days without being members, most recent first. Former
-          members show here too.
+          The latest people who uploaded in the last 30 days without being members, from the files
+          they uploaded. Up to 20 show, most recent first. Former members show here too, and uploads
+          whose files were since deleted or replaced may not.
         </p>
         <p id="access-uploaders-empty" class="settings-note muted" hidden>
-          No uploads from outside the workspace in the last 30 days.
+          No files from outside the workspace in the last 30 days.
         </p>
         <p id="access-uploaders-unavailable" class="settings-note muted" hidden>
           This list isn't available right now.
@@ -129,7 +130,7 @@ const tip = {
       function uploadsLabel(count: number): string {
         return count === 1 ? "1 upload" : `${count} uploads`;
       }
-      function paintUploaders(list: AccessSettings["outsideUploaders"]): void {
+      function paintUploaders(list: OutsideUploaderList): void {
         unavailableEl.hidden = list !== null;
         emptyEl.hidden = list === null || list.length > 0;
         listEl.hidden = list === null || list.length === 0;
@@ -151,9 +152,10 @@ const tip = {
           }),
         );
       }
+      type OutsideUploaderList = NonNullable<AccessSettings["outsideUploaders"]> | null;
       function paint(settings: AccessSettings): void {
         paintToggle(settings.repoCollaboratorAccess);
-        paintUploaders(settings.outsideUploaders);
+        if (settings.outsideUploaders !== undefined) paintUploaders(settings.outsideUploaders);
       }
 
       toggle.addEventListener("click", () => {
@@ -173,9 +175,14 @@ const tip = {
             setRowStatus(toggle, "saved");
             return;
           }
-          paintToggle(!desired);
           setRowStatus(toggle, "clear");
           showError(result.kind === "invalid" ? result.message : "Couldn’t save. Try again.");
+          // The save may have landed before the request failed (a timeout):
+          // show what the server has rather than assume it didn't.
+          const saved = await workspaceAccessSettings(apiOrigin, workspaceName);
+          if (!stillHere()) return;
+          if (saved.kind === "ok") paint(saved.settings);
+          else paintToggle(!desired);
         })();
       });
 

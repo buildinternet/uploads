@@ -189,4 +189,23 @@ describe("withWorkspaceRouting: repo collaborators", () => {
       /couldn't check which workspace oss\/site is linked to/,
     );
   });
+
+  it("keeps tools the collaborator grant doesn't cover in the user's own workspace", async () => {
+    let asked = false;
+    const tools = withWorkspaceRouting([tool, { ...tool, name: "feed_create" } as McpTool], {
+      defaultName: "a",
+      choices: undefined,
+      linkedTo: async () => false,
+      collaboratorWorkspace: async () => {
+        asked = true;
+        return "oss";
+      },
+      collaboratorTools: new Set(["put"]),
+      policyFor: async () => ({}),
+      toolsFor: () => [],
+    });
+    expect(tools[1]!.name).toBe("feed_create");
+    expect(text(await tools[1]!.handler({ repo: "oss/site" }, {} as never))).toBe("default");
+    expect(asked).toBe(false);
+  });
 });

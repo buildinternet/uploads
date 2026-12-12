@@ -454,6 +454,7 @@ export async function commentSettingsPatchHandler(c: Context<SettingsVars>) {
 function switchSettings<K extends SwitchKey>(
   keys: readonly K[],
   extra?: (env: Env, record: WorkspaceRecord, name: string) => Promise<Record<string, unknown>>,
+  opts: { extraOnPatch?: boolean } = {},
 ) {
   const response = (record: WorkspaceRecord) =>
     Object.fromEntries(keys.map((key) => [key, record[key] !== false])) as Record<K, boolean>;
@@ -480,8 +481,16 @@ function switchSettings<K extends SwitchKey>(
     return patch;
   }
 
-  const respond = async (c: Context<SettingsVars>, record: WorkspaceRecord, name: string) =>
-    c.json({ ...response(record), ...(extra ? await extra(c.env, record, name) : {}) });
+  const respond = async (
+    c: Context<SettingsVars>,
+    record: WorkspaceRecord,
+    name: string,
+    withExtra = true,
+  ) =>
+    c.json({
+      ...response(record),
+      ...(extra && withExtra ? await extra(c.env, record, name) : {}),
+    });
 
   return {
     response,
@@ -516,7 +525,7 @@ function switchSettings<K extends SwitchKey>(
         },
         { requireServing: true },
       );
-      return respond(c, record, name);
+      return respond(c, record, name, opts.extraOnPatch !== false);
     },
   };
 }
@@ -560,18 +569,22 @@ export type ClassifierSettingsResponse = ReturnType<typeof classifierSettings.re
  * `repoCollaboratorAccess` lets people who can write to a linked repo on
  * GitHub upload for it without being members (`repo-collaborator.ts`).
  * `outsideUploaders` lists who uploaded here lately without being a member,
- * or is null when the member list can't be read.
+ * or is null when the member list can't be read. GET only: a PATCH answers
+ * with the saved switch alone, so a slow list can't make a saved change
+ * look like it failed.
  */
 const accessSettings = switchSettings(
   ["repoCollaboratorAccess"] as const,
   async (env, _record, name) => ({ outsideUploaders: await outsideUploadersOrNull(env, name) }),
+  { extraOnPatch: false },
 );
 export const accessSettingsGetHandler = accessSettings.get;
 export const accessSettingsPatchHandler = accessSettings.patch;
 
 /** Wire type for `/:workspace/access-settings`. Type-only. */
 export type AccessSettingsResponse = ReturnType<typeof accessSettings.response> & {
-  outsideUploaders: OutsideUploader[] | null;
+  /** Absent on a PATCH response. */
+  outsideUploaders?: OutsideUploader[] | null;
 };
 
 async function outsideUploadersOrNull(env: Env, name: string): Promise<OutsideUploader[] | null> {

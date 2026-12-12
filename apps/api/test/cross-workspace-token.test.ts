@@ -333,6 +333,12 @@ describe("isRepoCollaboratorRequest", () => {
     expect(
       await allowed(
         "GET",
+        `/v1/${OTHER}/github/pull-context?repo=${encodeURIComponent(REPO)}&branch=x`,
+      ),
+    ).toBe(true);
+    expect(
+      await allowed(
+        "GET",
         `/v1/${OTHER}/galleries/by-reference?provider=github&coordinate=${encodeURIComponent(`${REPO}#3`)}`,
       ),
     ).toBe(true);

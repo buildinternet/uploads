@@ -418,6 +418,19 @@ function errorDetail(err: unknown): {
   return { message: err instanceof Error ? err.message : String(err) };
 }
 
+/**
+ * Tools a repo collaborator's call is routed for: uploading for the repo and
+ * the PR comment and promote that follow. Their API calls are the ones the
+ * collaborator grant allows (uploads-api repo-collaborator.ts); a tool that
+ * needs more would fail in the repo's workspace, so it stays in the user's own.
+ */
+const COLLABORATOR_TOOLS: ReadonlySet<string> = new Set([
+  "put",
+  "sign_upload_url",
+  "comment",
+  "promote",
+]);
+
 export function createRemoteTools(ctx: RemoteToolContext): McpTool[] {
   const apiFor = (workspaceName: string) =>
     workspaceApi({
@@ -440,6 +453,7 @@ export function createRemoteTools(ctx: RemoteToolContext): McpTool[] {
           return link.binding === "other" ? (link.workspace ?? null) : null;
         }
       : undefined,
+    collaboratorTools: COLLABORATOR_TOOLS,
     policyFor: async (name, repo) =>
       (await fetchSession(ctx.env.API, ctx.apiAuthorization ?? "", name, null, repo)).policy,
     choices: ctx.workspaceChoices,

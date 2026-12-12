@@ -748,7 +748,8 @@ describe("GET/PATCH /v1/workspaces/:workspace/access-settings", () => {
       env,
     );
     expect(res.status).toBe(200);
-    expect(await res.json()).toMatchObject({ repoCollaboratorAccess: false });
+    // A PATCH answers with the saved switch only, not the uploader list.
+    expect(await res.json()).toEqual({ repoCollaboratorAccess: false });
     expect(
       registry.record<{ repoCollaboratorAccess?: boolean }>("acme")?.repoCollaboratorAccess,
     ).toBe(false);
