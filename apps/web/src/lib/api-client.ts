@@ -13,6 +13,7 @@ import type { OpenEnrollment, OrgInvite, WorkspaceMemberRow } from "@uploads/api
 import type { WorkspaceUsageResponse } from "@uploads/api/workspace-usage";
 import type { WorkspaceActivityResponse } from "@uploads/api/workspace-settings";
 import type {
+  AccessSettingsResponse,
   ClassifierSettingsResponse,
   CommentSettingsResponse,
   PosterSettingsResponse,
@@ -2070,6 +2071,80 @@ export async function patchWorkspacePosterSettings(
   if (response.status === 404) return { kind: "unavailable", reason: "not_found" };
   if (!response.ok) return { kind: "unavailable", reason: "server" };
   const settings = toPosterSettings(await response.json().catch(() => null));
+  if (!settings) return { kind: "unavailable", reason: "server" };
+  return { kind: "ok", settings };
+}
+
+/**
+ * Who may upload besides members: `repoCollaboratorAccess`, and the people
+ * who uploaded lately without being members (`null` when the API couldn't
+ * read the member list).
+ */
+export type AccessSettings = AccessSettingsResponse;
+
+export type AccessSettingsResult =
+  | { kind: "ok"; settings: AccessSettings }
+  | { kind: "invalid"; message: string }
+  | { kind: "unavailable"; reason: RequestFailure | "forbidden" | "not_found" | "server" };
+
+function toAccessSettings(body: unknown): AccessSettings | null {
+  if (!body || typeof body !== "object") return null;
+  const b = body as Record<string, unknown>;
+  if (typeof b.repoCollaboratorAccess !== "boolean") return null;
+  const list = b.outsideUploaders;
+  if (list === undefined) return { repoCollaboratorAccess: b.repoCollaboratorAccess };
+  if (list !== null && !Array.isArray(list)) return null;
+  const outsideUploaders =
+    list === null
+      ? null
+      : list.flatMap((raw: unknown) => {
+          if (!raw || typeof raw !== "object") return [];
+          const row = raw as Record<string, unknown>;
+          if (typeof row.uploads !== "number" || typeof row.lastUploadAt !== "string") return [];
+          return [
+            {
+              login: typeof row.login === "string" ? row.login : null,
+              uploads: row.uploads,
+              lastUploadAt: row.lastUploadAt,
+            },
+          ];
+        });
+  return { repoCollaboratorAccess: b.repoCollaboratorAccess, outsideUploaders };
+}
+
+/**
+ * GET, or with `patch` a partial PATCH, of
+ * /v1/workspaces/:name/access-settings — admin/owner only.
+ */
+export async function workspaceAccessSettings(
+  apiOrigin: string,
+  name: string,
+  patch?: Partial<Pick<AccessSettings, "repoCollaboratorAccess">>,
+): Promise<AccessSettingsResult> {
+  const result = await fetchWithTimeout(
+    `${trimOrigin(apiOrigin)}/v1/workspaces/${encodeURIComponent(name)}/access-settings`,
+    patch
+      ? {
+          method: "PATCH",
+          credentials: "include",
+          cache: "no-store",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(patch),
+        }
+      : { credentials: "include", cache: "no-store" },
+  );
+  if (result.kind === "unavailable") return result;
+  const { response } = result;
+  if (response.status === 400) {
+    const body = (await response.json().catch(() => null)) as {
+      error?: { message?: string };
+    } | null;
+    return { kind: "invalid", message: body?.error?.message ?? "That change isn’t allowed." };
+  }
+  if (response.status === 403) return { kind: "unavailable", reason: "forbidden" };
+  if (response.status === 404) return { kind: "unavailable", reason: "not_found" };
+  if (!response.ok) return { kind: "unavailable", reason: "server" };
+  const settings = toAccessSettings(await response.json().catch(() => null));
   if (!settings) return { kind: "unavailable", reason: "server" };
   return { kind: "ok", settings };
 }

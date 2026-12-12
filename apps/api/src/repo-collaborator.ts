@@ -9,15 +9,29 @@
  *
  * The grant covers only the repo's own files and comment: keys under
  * `gh/<owner>/<name>/` or one of the repo's `gh/private/<id>/` prefixes, and
- * the GitHub routes whose body or query names the repo, and the list of
- * galleries that reference the repo's PRs and issues. Everything else in
- * the workspace stays members-only.
+ * the GitHub routes whose body or query names the repo, the list of
+ * galleries that reference the repo's PRs and issues, and the two hosted-MCP
+ * reads a routed tool call needs (`mcp/session` and `mcp/file-slots/:slot`),
+ * which name the repo in `?repo=`. Everything else in the workspace stays
+ * members-only.
+ *
+ * A workspace turns the grant off with `repoCollaboratorAccess: false`
+ * (Settings → Access). Requests through this path then get the same 403 as
+ * any non-member.
  */
 import type { Context } from "hono";
+import type { WorkspaceRecord } from "./workspace";
 import { isEntitledToClaimRepo } from "./github-claim-authz";
 import { findRepoLink } from "./github-repo-links";
 import { repoForPrefixId } from "./github-private-prefixes";
 import { dbFor } from "./db-session";
+
+/** Whether `record` lets repo collaborators in. On unless `false`. */
+export function repoCollaboratorAccessOn(
+  record: Pick<WorkspaceRecord, "repoCollaboratorAccess">,
+): boolean {
+  return record.repoCollaboratorAccess !== false;
+}
 
 /** Scopes a collaborator grant can carry, intersected with the token's own. */
 export const COLLABORATOR_SCOPES = ["files:read", "files:write"] as const;
@@ -120,8 +134,20 @@ async function repoForRequest(c: Context, rest: string[]): Promise<string | null
     return c.req.query("coordinate")?.split("#")[0] ?? null;
   }
 
+  // The hosted MCP's session and saved-upload reads for a call it routed
+  // here by the call's repo, which it passes in `?repo=`.
+  if (section === "mcp" && method === "GET") {
+    const isSession = tail.length === 1 && tail[0] === "session";
+    const isSlot = tail.length === 2 && tail[0] === "file-slots";
+    if (isSession || isSlot) return c.req.query("repo") ?? null;
+    return null;
+  }
+
   if (section === "github" && tail.length === 1) {
-    if (method === "GET" && tail[0] === "repo-link") return c.req.query("repo") ?? null;
+    // The repo's link, and its open PR for a branch (an upload's PR lookup).
+    if (method === "GET" && (tail[0] === "repo-link" || tail[0] === "pull-context")) {
+      return c.req.query("repo") ?? null;
+    }
     if (method === "POST" && COLLABORATOR_GITHUB_POSTS.has(tail[0]!)) {
       // Hono caches the parsed body, so the route reads it again for free.
       const body = await c.req.json<unknown>().catch(() => null);
@@ -134,14 +160,17 @@ async function repoForRequest(c: Context, rest: string[]): Promise<string | null
 
 /**
  * Whether the request is a repo-scoped one that `userId` may make in
- * `workspace` as a GitHub collaborator: it touches only one repo's files or
- * comment, that repo is linked to `workspace`, and the user can write to it.
+ * `workspace` as a GitHub collaborator: the workspace allows collaborators,
+ * the request touches only one repo's files or comment, that repo is linked
+ * to `workspace`, and the user can write to it.
  */
 export async function isRepoCollaboratorRequest(
   c: Context,
   userId: string,
   workspace: string,
+  record: Pick<WorkspaceRecord, "repoCollaboratorAccess">,
 ): Promise<boolean> {
+  if (!repoCollaboratorAccessOn(record)) return false;
   const parts = c.req.path.split("/").filter(Boolean);
   // `/v1/<ws>/…` or `/v1/workspaces/<ws>/…`.
   const at = parts[1] === "workspaces" ? 3 : 2;

@@ -26,13 +26,16 @@ export interface McpSession {
 /**
  * `GET /v1/workspaces/:ws/mcp/session`, or `/v1/mcp/session` when the
  * workspace comes from the token itself. `client` is recorded for
- * `/admin/clients`. Errors are uploads-api's own (a bad token is its 401).
+ * `/admin/clients`. `repo` is the routed call's repo, which uploads-api
+ * needs to let a repo collaborator in. Errors are uploads-api's own (a bad
+ * token is its 401).
  */
 export async function fetchSession(
   api: Fetcher | undefined,
   authorization: string,
   workspace: string | undefined,
   client?: ClientInfo | null,
+  repo?: string,
 ): Promise<McpSession> {
   if (!api) {
     throw new AppError({
@@ -46,6 +49,7 @@ export async function fetchSession(
     ? `/v1/workspaces/${encodeURIComponent(workspace)}/mcp/session`
     : "/v1/mcp/session";
   const url = new URL(path, API_ORIGIN);
+  if (repo) url.searchParams.set("repo", repo);
   if (client) {
     url.searchParams.set("clientName", client.clientName);
     if (client.clientVersion) url.searchParams.set("clientVersion", client.clientVersion);

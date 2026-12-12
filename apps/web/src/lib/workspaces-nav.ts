@@ -274,7 +274,13 @@ export function workspaceTabFromPathname(pathname: string): WorkspaceNavTab | ""
   return TAB_SEGMENTS.get(segment) ?? "";
 }
 
-export const WORKSPACE_SETTINGS_SUBPAGES = ["slack", "previews", "ai-labels", "tokens"] as const;
+export const WORKSPACE_SETTINGS_SUBPAGES = [
+  "access",
+  "slack",
+  "previews",
+  "ai-labels",
+  "tokens",
+] as const;
 
 /** `comment` is the settings root (GitHub); the rest are `settings/<id>`. */
 export type WorkspaceSettingsSubpage = "comment" | (typeof WORKSPACE_SETTINGS_SUBPAGES)[number];

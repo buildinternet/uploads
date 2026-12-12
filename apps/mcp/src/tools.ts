@@ -122,6 +122,13 @@ export interface RemoteToolContext {
    * pinned to `workspaceName`.
    */
   workspaceChoices?: readonly string[];
+  /**
+   * `/mcp` with a user's credential: a call whose `repo` is linked to a
+   * workspace the user isn't in may run there when uploads-api says they can
+   * upload for that repo as a GitHub collaborator (`workspace-routing.ts`).
+   * Unset on `/:workspace/mcp`, which stays pinned to its path.
+   */
+  repoRouting?: boolean;
   authScopes: readonly FileScope[];
   /**
    * RFC 9728 protected-resource metadata URL for this request's origin.
@@ -411,6 +418,19 @@ function errorDetail(err: unknown): {
   return { message: err instanceof Error ? err.message : String(err) };
 }
 
+/**
+ * Tools a repo collaborator's call is routed for: uploading for the repo and
+ * the PR comment and promote that follow. Their API calls are the ones the
+ * collaborator grant allows (uploads-api repo-collaborator.ts); a tool that
+ * needs more would fail in the repo's workspace, so it stays in the user's own.
+ */
+const COLLABORATOR_TOOLS: ReadonlySet<string> = new Set([
+  "put",
+  "sign_upload_url",
+  "comment",
+  "promote",
+]);
+
 export function createRemoteTools(ctx: RemoteToolContext): McpTool[] {
   const apiFor = (workspaceName: string) =>
     workspaceApi({
@@ -424,8 +444,18 @@ export function createRemoteTools(ctx: RemoteToolContext): McpTool[] {
     linkedTo: async (name, repo) =>
       (await apiFor(name)<{ binding: string }>("/github/repo-link", { query: { repo } }))
         .binding === "self",
-    policyFor: async (name) =>
-      (await fetchSession(ctx.env.API, ctx.apiAuthorization ?? "", name)).policy,
+    collaboratorWorkspace: ctx.repoRouting
+      ? async (repo) => {
+          const link = await apiFor(ctx.workspaceName)<{ binding: string; workspace?: string }>(
+            "/github/repo-link",
+            { query: { repo } },
+          );
+          return link.binding === "other" ? (link.workspace ?? null) : null;
+        }
+      : undefined,
+    collaboratorTools: COLLABORATOR_TOOLS,
+    policyFor: async (name, repo) =>
+      (await fetchSession(ctx.env.API, ctx.apiAuthorization ?? "", name, null, repo)).policy,
     choices: ctx.workspaceChoices,
     toolsFor: (workspace, workspaceName) =>
       createRemoteToolkit({ ...ctx, workspace, workspaceName }).tools,
@@ -1006,8 +1036,11 @@ function createRemoteToolkit(ctx: RemoteToolContext) {
       ) {
         usage("requestState is invalid, expired, or from another call. Call put again without it.");
       }
+      // `repo` lets a repo collaborator read the slot (repo-collaborator.ts).
+      const repo = optString(rest, "repo");
       const { result: stored } = await api<{ result: Record<string, unknown> | null }>(
         `/mcp/file-slots/${encodeURIComponent(claims.slot)}`,
+        repo ? { query: { repo } } : undefined,
       );
       if (!stored) {
         throw new Error("The file upload didn't arrive. Call put again for a new upload URL.");

@@ -243,6 +243,12 @@ export interface WorkspaceRecord {
    * hard off, so an admin cannot switch on what an operator turned off.
    */
   classifyUploads?: boolean;
+  /**
+   * Whether people who can write to a linked repo on GitHub, but aren't
+   * members, may upload for that repo here (`repo-collaborator.ts`). On
+   * unless `false`. Set from Settings → Access.
+   */
+  repoCollaboratorAccess?: boolean;
   /** Set by `DELETE /admin/workspaces/:name` (default/soft mode). Present → the workspace is soft-deleted. */
   deletedAt?: string;
   /** `deletedAt` + the grace window (`WORKSPACE_DELETE_GRACE_DAYS`); the retention sweep finalizes at/after this. */
@@ -701,7 +707,7 @@ function workspaceAuthWith(mode: "path" | "token"): MiddlewareHandler<WorkspaceV
     let collaborator = false;
     if (d1Token && d1Token.workspace !== name) {
       if (mode === "path" && name && canActAcrossWorkspaces(d1Token)) {
-        collaborator = await requireCrossWorkspaceAccess(c, d1Token.minting_user_id!, name);
+        collaborator = await requireCrossWorkspaceAccess(c, d1Token.minting_user_id!, name, record);
       } else {
         d1Token = null;
       }
@@ -764,7 +770,8 @@ export function canActAcrossWorkspaces(
 /**
  * Access gate for a personal token used in another workspace: its user is a
  * member, or this is a repo-scoped request for a repo linked to the
- * workspace that the user can write to on GitHub (repo-collaborator.ts).
+ * workspace that the user can write to on GitHub (repo-collaborator.ts),
+ * and the workspace allows repo collaborators.
  * Checked live on every request, so leaving a workspace cuts the token off
  * at once. Anyone else gets the same 403 whether or not the workspace
  * exists. Returns true for the collaborator case.
@@ -773,6 +780,7 @@ async function requireCrossWorkspaceAccess(
   c: Context,
   userId: string,
   name: string,
+  record: WorkspaceRecord | null,
 ): Promise<boolean> {
   try {
     await memberWorkspaceOr404(c.env, userId, name);
@@ -780,7 +788,7 @@ async function requireCrossWorkspaceAccess(
   } catch (err) {
     if (!(err instanceof NotFoundError)) throw err;
   }
-  if (await isRepoCollaboratorRequest(c, userId, name)) return true;
+  if (record && (await isRepoCollaboratorRequest(c, userId, name, record))) return true;
   throw new ForbiddenError(`This token's account is not a member of workspace "${name}".`, {
     code: "workspace_access_denied",
   });

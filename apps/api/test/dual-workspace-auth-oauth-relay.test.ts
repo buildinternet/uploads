@@ -51,16 +51,58 @@ const record: WorkspaceRecord = {
   tokens: [],
 };
 
-function makeEnv(): Env {
+const REPO = "acme/site";
+
+/**
+ * `memberOf` is the workspaces user-1 belongs to (default: WS). `canWrite`
+ * seeds the cached GitHub write-access answer for user-1 on REPO, which is
+ * linked to WS; `collaborators: false` turns WS's collaborator access off.
+ */
+function makeEnv(
+  opts: { memberOf?: string[]; canWrite?: boolean; collaborators?: boolean } = {},
+): Env {
+  const memberOf = opts.memberOf ?? [WS];
+  const db = new UsageFakeD1();
+  db.repoLinks.set(REPO, {
+    repo_full_name: REPO,
+    workspace_name: WS,
+    installation_id: null,
+    source: "comment",
+    created_at: "2026-01-01T00:00:00.000Z",
+  });
+  const wsRecord: WorkspaceRecord =
+    opts.collaborators === false ? { ...record, repoCollaboratorAccess: false } : record;
   return {
     WEB_ORIGIN: "https://uploads.sh",
     WORKSPACE_SECRETS_KEY: SECRETS_KEY,
-    DB: new UsageFakeD1(),
-    REGISTRY: { get: async (key: string) => (key === `ws:${WS}` ? record : null) },
+    DB: db,
+    REGISTRY: { get: async (key: string) => (key === `ws:${WS}` ? wsRecord : null) },
+    GITHUB_CACHE: {
+      get: async (key: string) =>
+        opts.canWrite !== undefined && key === `repo-write:${REPO}:user-1`
+          ? opts.canWrite
+            ? "1"
+            : "0"
+          : null,
+      put: async () => undefined,
+    },
     AUTH: {
       fetch: async (input: RequestInfo | URL) => {
         const url = new URL(input instanceof Request ? input.url : input);
         if (url.pathname === "/api/auth/jwks") return Response.json({ keys: [publicJwk] });
+        if (url.pathname === "/internal/memberships") {
+          const slug = url.searchParams.get("slug");
+          return Response.json(
+            memberOf
+              .filter((s) => !slug || s === slug)
+              .map((s) => ({
+                organizationId: `org-${s}`,
+                organizationSlug: s,
+                organizationName: s,
+                role: "member",
+              })),
+          );
+        }
         return new Response("not found", { status: 404 });
       },
     },
@@ -99,6 +141,18 @@ const app = new Hono<DualAuthVars>()
   .onError((err, c) => respondError(c, err))
   .get("/:workspace/whoami", dualWorkspaceAuth(), whoami)
   .on(["GET", "PUT"], "/v1/workspaces/:workspace/files/:key{.+}", dualWorkspaceAuth(), whoami);
+
+function repoCall(jwt: string, key: string, env: Env, method = "PUT"): Promise<Response> {
+  return Promise.resolve(
+    app.fetch(
+      new Request(`https://api.internal/v1/workspaces/${WS}/files/${key}`, {
+        method,
+        headers: { Authorization: `Bearer ${jwt}` },
+      }),
+      env,
+    ),
+  );
+}
 
 function call(jwt: string, host = "api.internal", workspace = WS): Promise<Response> {
   return Promise.resolve(
@@ -149,6 +203,74 @@ describe("dualWorkspaceAuth: relayed hosted-MCP OAuth tokens", () => {
   });
 });
 
+describe("dualWorkspaceAuth: relayed OAuth tokens for repo collaborators", () => {
+  const notListed = () => token({ workspace: "home", workspaces: ["home"] });
+
+  it("lets a user who can write to a linked repo act on that repo's files", async () => {
+    const res = await repoCall(
+      await notListed(),
+      "gh/acme/site/pull/3/a.png",
+      makeEnv({ memberOf: ["home"], canWrite: true }),
+    );
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({
+      workspace: WS,
+      scopes: ["files:read", "files:write"],
+      source: "oauth",
+    });
+  });
+
+  it("keeps only file read and write scopes", async () => {
+    const jwt = await token({
+      workspace: "home",
+      workspaces: ["home"],
+      scope: "files:read files:write files:delete",
+    });
+    const res = await repoCall(
+      jwt,
+      "gh/acme/site/pull/3/a.png",
+      makeEnv({ memberOf: ["home"], canWrite: true }),
+    );
+    expect(await res.json()).toMatchObject({ scopes: ["files:read", "files:write"] });
+  });
+
+  it("refuses keys outside the repo", async () => {
+    const res = await repoCall(
+      await notListed(),
+      "f/abc/a.png",
+      makeEnv({ memberOf: ["home"], canWrite: true }),
+    );
+    expect(res.status).toBe(401);
+  });
+
+  it("refuses a user without write access", async () => {
+    const res = await repoCall(
+      await notListed(),
+      "gh/acme/site/pull/3/a.png",
+      makeEnv({ memberOf: ["home"], canWrite: false }),
+    );
+    expect(res.status).toBe(401);
+  });
+
+  it("refuses everyone when the workspace turned collaborator access off", async () => {
+    const res = await repoCall(
+      await notListed(),
+      "gh/acme/site/pull/3/a.png",
+      makeEnv({ memberOf: ["home"], canWrite: true, collaborators: false }),
+    );
+    expect(res.status).toBe(401);
+  });
+
+  it("refuses a token with no user", async () => {
+    const res = await repoCall(
+      await token({ sub: undefined, workspace: "home", workspaces: ["home"] }),
+      "gh/acme/site/pull/3/a.png",
+      makeEnv({ memberOf: ["home"], canWrite: true }),
+    );
+    expect(res.status).toBe(401);
+  });
+});
+
 describe("dualWorkspaceAuth: relayed upload tickets", () => {
   async function ticket(claims: Partial<UploadTicketClaims> = {}, key = SECRETS_KEY) {
     const signed = await signUploadTicket(
@@ -169,17 +291,39 @@ describe("dualWorkspaceAuth: relayed upload tickets", () => {
     host = "api.internal",
     workspace = WS,
     method = "PUT",
+    opts: { env?: Env; key?: string } = {},
   ): Promise<Response> {
     return Promise.resolve(
       app.fetch(
-        new Request(`https://${host}/v1/workspaces/${workspace}/files/shots/a.png`, {
-          method,
-          headers: { Authorization: `Ticket ${value}` },
-        }),
-        makeEnv(),
+        new Request(
+          `https://${host}/v1/workspaces/${workspace}/files/${opts.key ?? "shots/a.png"}`,
+          {
+            method,
+            headers: { Authorization: `Ticket ${value}` },
+          },
+        ),
+        opts.env ?? makeEnv(),
       ),
     );
   }
+
+  it("refuses a user's ticket once they are no longer a member", async () => {
+    const res = await callTicket(await ticket(), "api.internal", WS, "PUT", {
+      env: makeEnv({ memberOf: [] }),
+    });
+    expect(res.status).toBe(401);
+  });
+
+  it("lets a collaborator's ticket upload to the repo's files only", async () => {
+    const env = () => makeEnv({ memberOf: [], canWrite: true });
+    const inRepo = await callTicket(await ticket(), "api.internal", WS, "PUT", {
+      env: env(),
+      key: "gh/acme/site/pull/3/a.png",
+    });
+    expect(inRepo.status).toBe(200);
+    const outside = await callTicket(await ticket(), "api.internal", WS, "PUT", { env: env() });
+    expect(outside.status).toBe(401);
+  });
 
   it("acts as the minting credential, with files:write when the ticket lists no scopes", async () => {
     const res = await callTicket(await ticket());

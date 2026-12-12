@@ -57,7 +57,7 @@ export const DOCS_SEARCH_ALIASES: Record<string, string[]> = {
     "pager",
     "feed item",
   ],
-  "github-app": ["bot", "webhook", "promote", "app", "ingest"],
+  "github-app": ["bot", "webhook", "promote", "app", "ingest", "collaborator", "access"],
   "require-screenshots": [
     "check",
     "checks",

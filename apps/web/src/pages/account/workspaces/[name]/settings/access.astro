@@ -1,0 +1,207 @@
+---
+/**
+ * Workspace settings — Access sub-page: whether people who can write to a
+ * linked repo on GitHub may upload for it without being members, and who
+ * uploaded lately without being a member. Hidden until the admin-gated load
+ * lands; a member who isn't an admin gets a note instead.
+ */
+import SettingRow from "../../../../../components/settings/SettingRow.astro";
+import SettingSwitch from "../../../../../components/settings/SettingSwitch.astro";
+import WorkspaceLayout from "../../../../../layouts/WorkspaceLayout.astro";
+import { isBrowseWorkspace } from "../../../../../lib/workspace-browse-url";
+
+export const prerender = false;
+
+const nameParam = Astro.params.name ?? "";
+const workspace = isBrowseWorkspace(nameParam) ? nameParam : "";
+if (!workspace) return Astro.redirect("/account/workspaces");
+
+const tip = {
+  body: "Members are managed on the People tab. Repo collaborators never see the rest of the workspace.",
+  href: "/docs/github-app#repo-collaborators",
+  linkLabel: "Repo collaborators →",
+};
+---
+
+<WorkspaceLayout workspace={workspace} tip={tip}>
+  <section class="card settings-page">
+    <div id="access-forbidden" class="ul-callout" data-state="muted" role="status" hidden>
+      Only workspace admins and owners can change access settings.
+    </div>
+    <div class="settings-section" id="access-section" hidden>
+      <h2>Access</h2>
+      <p class="settings-note muted">Choose who can upload here besides members.</p>
+      <div id="access-error" class="ul-callout" data-state="error" role="alert" hidden></div>
+      <div class="setting-rows">
+        <SettingRow
+          label="Repo collaborators can upload"
+          description="Anyone with write access to a linked repo on GitHub can add screenshots to that repo's pull requests and issues, from the CLI or an agent. They can't see other files, delete, approve held uploads, or change settings."
+          docsHref="/docs/github-app#repo-collaborators"
+        >
+          <SettingSwitch id="access-collaborators" label="Repo collaborators can upload" />
+        </SettingRow>
+      </div>
+
+      <div class="setting-group mt-6">
+        <h3 class="setting-group__title">Uploads from outside the workspace</h3>
+        <p class="setting-group__note muted">
+          The latest people who uploaded in the last 30 days without being members, from the files
+          they uploaded. Up to 20 show, most recent first. Former members show here too, and uploads
+          whose files were since deleted or replaced may not.
+        </p>
+        <p id="access-uploaders-empty" class="settings-note muted" hidden>
+          No files from outside the workspace in the last 30 days.
+        </p>
+        <p id="access-uploaders-unavailable" class="settings-note muted" hidden>
+          This list isn't available right now.
+        </p>
+        <ul id="access-uploaders" class="access-uploaders" hidden></ul>
+      </div>
+    </div>
+  </section>
+
+  <style>
+    .access-uploaders {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+    }
+    .access-uploaders :global(li) {
+      display: flex;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 10px 14px;
+      font-size: 13px;
+    }
+    .access-uploaders :global(li + li) {
+      border-top: 1px solid var(--border);
+    }
+    .access-uploaders :global(.access-uploader__meta) {
+      color: var(--muted-foreground);
+      white-space: nowrap;
+    }
+  </style>
+
+  <script>
+    import {
+      getPageVisit,
+      isCurrentPageVisit,
+      onAstroPageLoad,
+      onSession,
+      requireElement,
+    } from "../../../../../lib/account-shell";
+    import { workspaceAccessSettings, type AccessSettings } from "../../../../../lib/api-client";
+    import { setRowStatus } from "../../../../../lib/setting-row-status";
+    import { resolveActiveWorkspace } from "../../../../../lib/workspace-browse-url";
+    onAstroPageLoad(() => {
+      const sectionEl = document.getElementById("access-section");
+      if (!sectionEl) return;
+      const section = sectionEl;
+
+      const page = "workspace access settings";
+      const visit = getPageVisit();
+      const stillHere = (): boolean => isCurrentPageVisit(visit);
+      const w = window as unknown as {
+        __UPLOADS_API_ORIGIN__: string;
+        __UPLOADS_ACTIVE_WORKSPACE__: string;
+      };
+      const apiOrigin = w.__UPLOADS_API_ORIGIN__;
+      const workspaceName = resolveActiveWorkspace(
+        window.location.pathname,
+        w.__UPLOADS_ACTIVE_WORKSPACE__ || "",
+      );
+
+      const toggle = requireElement<HTMLButtonElement>("#access-collaborators", page);
+      const errorEl = requireElement<HTMLElement>("#access-error", page);
+      const forbiddenEl = requireElement<HTMLElement>("#access-forbidden", page);
+      const listEl = requireElement<HTMLUListElement>("#access-uploaders", page);
+      const emptyEl = requireElement<HTMLElement>("#access-uploaders-empty", page);
+      const unavailableEl = requireElement<HTMLElement>("#access-uploaders-unavailable", page);
+
+      function paintToggle(on: boolean): void {
+        toggle.setAttribute("aria-checked", on ? "true" : "false");
+      }
+      function showError(message: string | null): void {
+        errorEl.hidden = !message;
+        errorEl.textContent = message ?? "";
+      }
+      function uploadsLabel(count: number): string {
+        return count === 1 ? "1 upload" : `${count} uploads`;
+      }
+      function paintUploaders(list: OutsideUploaderList): void {
+        unavailableEl.hidden = list !== null;
+        emptyEl.hidden = list === null || list.length > 0;
+        listEl.hidden = list === null || list.length === 0;
+        listEl.replaceChildren(
+          ...(list ?? []).map((row) => {
+            const item = document.createElement("li");
+            const who = document.createElement("span");
+            who.textContent = row.login ? `@${row.login}` : "Unknown GitHub account";
+            const meta = document.createElement("span");
+            meta.className = "access-uploader__meta";
+            const last = new Date(row.lastUploadAt).toLocaleDateString(undefined, {
+              month: "short",
+              day: "numeric",
+            });
+            meta.textContent = `${uploadsLabel(row.uploads)} · last ${last}`;
+            item.appendChild(who);
+            item.appendChild(meta);
+            return item;
+          }),
+        );
+      }
+      type OutsideUploaderList = NonNullable<AccessSettings["outsideUploaders"]> | null;
+      function paint(settings: AccessSettings): void {
+        paintToggle(settings.repoCollaboratorAccess);
+        if (settings.outsideUploaders !== undefined) paintUploaders(settings.outsideUploaders);
+      }
+
+      toggle.addEventListener("click", () => {
+        const desired = toggle.getAttribute("aria-checked") !== "true";
+        paintToggle(desired);
+        toggle.disabled = true;
+        showError(null);
+        setRowStatus(toggle, "saving");
+        void (async () => {
+          const result = await workspaceAccessSettings(apiOrigin, workspaceName, {
+            repoCollaboratorAccess: desired,
+          });
+          if (!stillHere()) return;
+          toggle.disabled = false;
+          if (result.kind === "ok") {
+            paint(result.settings);
+            setRowStatus(toggle, "saved");
+            return;
+          }
+          setRowStatus(toggle, "clear");
+          showError(result.kind === "invalid" ? result.message : "Couldn’t save. Try again.");
+          // The save may have landed before the request failed (a timeout):
+          // show what the server has rather than assume it didn't.
+          const saved = await workspaceAccessSettings(apiOrigin, workspaceName);
+          if (!stillHere()) return;
+          if (saved.kind === "ok") paint(saved.settings);
+          else paintToggle(!desired);
+        })();
+      });
+
+      async function load(): Promise<void> {
+        const result = await workspaceAccessSettings(apiOrigin, workspaceName);
+        if (!stillHere()) return;
+        if (result.kind !== "ok") {
+          if (result.kind === "unavailable" && result.reason === "forbidden") {
+            forbiddenEl.hidden = false;
+          }
+          return;
+        }
+        paint(result.settings);
+        section.hidden = false;
+      }
+
+      onSession(() => {
+        void load();
+      });
+    });
+  </script>
+</WorkspaceLayout>

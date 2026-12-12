@@ -723,6 +723,56 @@ describe("GET/PATCH /v1/workspaces/:workspace/classifier-settings", () => {
   });
 });
 
+describe("GET/PATCH /v1/workspaces/:workspace/access-settings", () => {
+  it("GET treats an absent switch as on", async () => {
+    const { env } = makeEnv({ role: "admin" });
+    const res = await app.request(
+      "/v1/workspaces/acme/access-settings",
+      { headers: sessionHeaders },
+      env,
+    );
+    expect(res.status).toBe(200);
+    // This stub can't read the org, so the uploader list degrades to null.
+    expect(await res.json()).toEqual({ repoCollaboratorAccess: true, outsideUploaders: null });
+  });
+
+  it("PATCH turns repo collaborator access off", async () => {
+    const { env, registry } = makeEnv({ role: "owner" });
+    const res = await app.request(
+      "/v1/workspaces/acme/access-settings",
+      {
+        method: "PATCH",
+        headers: { ...sessionHeaders, "content-type": "application/json" },
+        body: JSON.stringify({ repoCollaboratorAccess: false }),
+      },
+      env,
+    );
+    expect(res.status).toBe(200);
+    // A PATCH answers with the saved switch only, not the uploader list.
+    expect(await res.json()).toEqual({ repoCollaboratorAccess: false });
+    expect(
+      registry.record<{ repoCollaboratorAccess?: boolean }>("acme")?.repoCollaboratorAccess,
+    ).toBe(false);
+  });
+
+  it("PATCH 403s a non-admin member and does not write", async () => {
+    const { env, registry } = makeEnv({ sessionUser: MEMBER, role: "member" });
+    const res = await app.request(
+      "/v1/workspaces/acme/access-settings",
+      {
+        method: "PATCH",
+        headers: { ...sessionHeaders, "content-type": "application/json" },
+        body: JSON.stringify({ repoCollaboratorAccess: false }),
+      },
+      env,
+    );
+    expect(res.status).toBe(403);
+    expect(
+      registry.record<{ repoCollaboratorAccess?: boolean }>("acme")?.repoCollaboratorAccess,
+    ).toBeUndefined();
+  });
+});
+
 describe("storage vertical (self-serve BYO bucket)", () => {
   const BYO_RECORD = {
     provider: "r2",

@@ -82,6 +82,8 @@ type McpVars = {
     workspaceName: string;
     /** `/mcp` OAuth only: every workspace the token lists. */
     workspaceChoices?: string[];
+    /** `/mcp` with a user's credential: calls may route by repo to a collaborator workspace. */
+    repoRouting?: boolean;
     authScopes: FileScope[];
     uploaderIdentity: UploaderIdentity;
   };
@@ -193,13 +195,23 @@ async function mcpBearerAuth(c: Context<McpVars>, next: Next): Promise<Response 
   if (isJwtShaped(token)) {
     const response = await oauthAuth(c, token, undefined);
     if (response) return response;
+    allowRepoRouting(c);
     return next();
   }
   applySession(
     c,
     await fetchSession(c.env.API, `Bearer ${token}`, undefined, await clientInfoOf(c)),
   );
+  allowRepoRouting(c);
   return next();
+}
+
+/**
+ * `/mcp` only: a user's calls may move by `repo` to a workspace they can
+ * upload to as a GitHub collaborator. Service tokens stay in their workspace.
+ */
+function allowRepoRouting(c: Context<McpVars>): void {
+  if (c.get("uploaderIdentity")?.kind === "user") c.set("repoRouting", true);
 }
 
 /** /:workspace/mcp: JWT-shaped bearer → OAuth verification scoped to the path workspace; everything else → the existing up_ token path. */
@@ -241,6 +253,7 @@ function buildServer(
           workspace: c.get("workspace"),
           workspaceName: c.get("workspaceName"),
           workspaceChoices: c.get("workspaceChoices"),
+          repoRouting: c.get("repoRouting"),
           authScopes: c.get("authScopes"),
           uploaderIdentity: c.get("uploaderIdentity") ?? { kind: "none" },
           resourceMetadataUrl: `${requestOrigin(c.req.url)}/.well-known/oauth-protected-resource`,

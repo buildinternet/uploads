@@ -97,3 +97,115 @@ describe("withWorkspaceRouting", () => {
     );
   });
 });
+
+describe("withWorkspaceRouting: repo collaborators", () => {
+  const tool = {
+    name: "put",
+    description: "",
+    inputSchema: { type: "object" as const, properties: { repo: { type: "string" } } },
+    handler: async () => ({ content: [{ type: "text" as const, text: "default" }] }),
+  } as unknown as McpTool;
+  const noRepoTool = {
+    ...tool,
+    name: "usage",
+    inputSchema: { type: "object" as const, properties: {} },
+  } as unknown as McpTool;
+
+  function wrap(opts: {
+    choices?: string[];
+    collaborator: (repo: string) => Promise<string | null>;
+    linkedTo?: (name: string, repo: string) => Promise<boolean>;
+  }) {
+    const sessions: { name: string; repo?: string }[] = [];
+    const tools = withWorkspaceRouting([tool, noRepoTool], {
+      defaultName: "a",
+      choices: opts.choices,
+      linkedTo: opts.linkedTo ?? (async () => false),
+      collaboratorWorkspace: opts.collaborator,
+      policyFor: async (name, repo) => {
+        sessions.push({ name, repo });
+        return {};
+      },
+      toolsFor: (_policy, name) => [
+        {
+          ...tool,
+          handler: async () => ({ content: [{ type: "text" as const, text: name }] }),
+        } as unknown as McpTool,
+      ],
+    });
+    return { put: tools[0]!, usage: tools[1]!, sessions };
+  }
+
+  const text = (result: unknown) => (result as { content: { text: string }[] }).content[0]!.text;
+
+  it("moves a single-workspace user's call to the repo's collaborator workspace", async () => {
+    const { put, sessions } = wrap({ collaborator: async () => "oss" });
+    expect(text(await put.handler({ repo: "oss/site" }, {} as never))).toBe("oss");
+    expect(sessions).toEqual([{ name: "oss", repo: "oss/site" }]);
+  });
+
+  it("adds no workspace argument without choices, and leaves tools without a repo alone", () => {
+    const { put, usage } = wrap({ collaborator: async () => "oss" });
+    expect(Object.keys((put.inputSchema as { properties: object }).properties)).toEqual(["repo"]);
+    expect(usage).toBe(noRepoTool);
+  });
+
+  it("keeps the call home when the repo has no collaborator workspace", async () => {
+    const { put } = wrap({ collaborator: async () => null });
+    expect(text(await put.handler({ repo: "acme/web" }, {} as never))).toBe("default");
+  });
+
+  it("prefers a workspace the user belongs to over a collaborator lookup", async () => {
+    let asked = false;
+    const { put } = wrap({
+      choices: ["a", "b"],
+      linkedTo: async (name) => name === "b",
+      collaborator: async () => {
+        asked = true;
+        return "oss";
+      },
+    });
+    expect(text(await put.handler({ repo: "acme/web" }, {} as never))).toBe("b");
+    expect(asked).toBe(false);
+  });
+
+  it("accepts the collaborator workspace when the call names it", async () => {
+    const { put } = wrap({ choices: ["a", "b"], collaborator: async () => "oss" });
+    expect(text(await put.handler({ repo: "oss/site", workspace: "oss" }, {} as never))).toBe(
+      "oss",
+    );
+    await expect(
+      put.handler({ repo: "oss/site", workspace: "elsewhere" }, {} as never),
+    ).rejects.toThrow(/not a member of workspace "elsewhere"/);
+  });
+
+  it("stops rather than guess when the collaborator lookup fails", async () => {
+    const { put } = wrap({
+      collaborator: async () => {
+        throw new Error("503");
+      },
+    });
+    await expect(put.handler({ repo: "oss/site" }, {} as never)).rejects.toThrow(
+      /couldn't check which workspace oss\/site is linked to/,
+    );
+  });
+
+  it("keeps tools the collaborator grant doesn't cover in the user's own workspace", async () => {
+    let asked = false;
+    const tools = withWorkspaceRouting([tool, { ...tool, name: "feed_create" } as McpTool], {
+      defaultName: "a",
+      choices: undefined,
+      linkedTo: async () => false,
+      collaboratorWorkspace: async () => {
+        asked = true;
+        return "oss";
+      },
+      collaboratorTools: new Set(["put"]),
+      policyFor: async () => ({}),
+      toolsFor: () => [],
+    });
+    expect(tools[1]!.name).toBe("feed_create");
+    expect(text(await tools[1]!.handler({ repo: "oss/site" }, {} as never))).toBe("default");
+    expect(asked).toBe(false);
+  });
+});
