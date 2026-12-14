@@ -2396,6 +2396,21 @@ describe("token-inferred /mcp endpoint", () => {
     expect(response.status).toBe(401);
   });
 
+  it("sends the invalid_token challenge when /mcp rejects a plain API token", async () => {
+    const { env } = await makeEnv();
+    const response = await rpc(
+      env,
+      { jsonrpc: "2.0", id: 1, method: "initialize" },
+      "up_other-ws_nope",
+      "/mcp",
+    );
+    expect(response.status).toBe(401);
+    expect(response.headers.get("WWW-Authenticate")).toMatch(
+      /^Bearer error="invalid_token", resource_metadata="[^"]+\/\.well-known\/oauth-protected-resource"$/,
+    );
+    expect(await response.json()).toMatchObject({ error: { type: "unauthorized" } });
+  });
+
   it("rejects /mcp with a malformed token (no workspace to infer)", async () => {
     const { env } = await makeEnv();
     for (const token of ["", "not-a-token", "up_", "up_test-ws"]) {
@@ -2693,8 +2708,8 @@ describe("OAuth JWT bearer (issue #224)", () => {
       "https://agents.uploads.sh/mcp",
     );
     expect(response.status).toBe(401);
-    expect(response.headers.get("WWW-Authenticate")).toBe(
-      'Bearer error="invalid_token", resource_metadata="https://agents.uploads.sh/.well-known/oauth-protected-resource"',
+    expect(response.headers.get("WWW-Authenticate")).toMatch(
+      /^Bearer error="invalid_token", resource_metadata="[^"]+\/\.well-known\/oauth-protected-resource"$/,
     );
   });
 

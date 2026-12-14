@@ -54,6 +54,7 @@ import {
   isJwtShaped,
   jwksFetcherFor,
   missingTokenChallenge,
+  wwwAuthenticateChallenge,
   verifyOAuthJwt,
 } from "./oauth";
 import { ROBOTS_TXT } from "./robots";
@@ -198,12 +199,31 @@ async function mcpBearerAuth(c: Context<McpVars>, next: Next): Promise<Response 
     allowRepoRouting(c);
     return next();
   }
-  applySession(
-    c,
-    await fetchSession(c.env.API, `Bearer ${token}`, undefined, await clientInfoOf(c)),
-  );
+  let session: McpSession;
+  try {
+    session = await fetchSession(c.env.API, `Bearer ${token}`, undefined, await clientInfoOf(c));
+  } catch (err) {
+    if (isAppError(err) && err.status === 401) return invalidApiTokenChallenge(c, err);
+    throw err;
+  }
+  applySession(c, session);
   allowRepoRouting(c);
   return next();
+}
+
+/**
+ * `/mcp` with a plain API token (`up_`/`upk_`/`ups_`) that uploads-api
+ * rejected. The token names its own workspace here, so a 401 means the
+ * credential itself is bad (unknown, revoked, expired, or its workspace is
+ * gone). Keep uploads-api's error body (it says when a token expired) and add
+ * the same RFC 9728 `invalid_token` challenge the OAuth path sends, so an MCP
+ * client can find the authorization server and sign in again instead of
+ * retrying the dead token.
+ */
+function invalidApiTokenChallenge(c: Context<McpVars>, err: AppError): Response {
+  return c.json(err.toWire(), 401, {
+    "WWW-Authenticate": wwwAuthenticateChallenge(c.req.url),
+  });
 }
 
 /**
