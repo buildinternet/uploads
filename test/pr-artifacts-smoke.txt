@@ -1,0 +1,1 @@
+Throwaway file for a GitHub PR artifacts smoke test. This PR will be closed without merging.
