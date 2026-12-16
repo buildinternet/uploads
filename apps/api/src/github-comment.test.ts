@@ -216,6 +216,52 @@ describe("gatherCommentBody", () => {
     }
   });
 
+  it("counts images in pull request artifacts, from bots too, but not our own mirror", async () => {
+    const { env, ws, workspaceName, kv } = makeTestEnv();
+    Object.assign(env, {
+      GITHUB_APP_ID: "1",
+      GITHUB_APP_PRIVATE_KEY: "unused",
+      GITHUB_APP_HOME_INSTALLATION_ID: "777",
+    });
+    kv.store.set("repocfg:acme/web", {
+      value: JSON.stringify({
+        found: true,
+        path: ".uploads.yml",
+        config: { uiPaths: ["apps/web/**"], checkRequire: ["uploads"] },
+        warnings: [],
+      }),
+    });
+    kv.store.set("ghinst:acme/web", { value: "42" });
+    kv.store.set("ghtok:42", { value: "tok" });
+    const shot =
+      "![shot](https://github.com/user-attachments/assets/0f1e2d3c-4b5a-6978-8a9b-0c1d2e3f4a5b)";
+    vi.stubGlobal(
+      "fetch",
+      fakeFetch({
+        "/pulls/12/files": () => Response.json([{ filename: "apps/web/a.astro" }]),
+        "/pulls/12/artifacts": () =>
+          Response.json([
+            { name: "visual diff", type: "generic", body: shot, creator: { login: "ci[bot]" } },
+            { name: "uploads.sh media", type: "generic", body: shot.replace("0f1e", "1f1e") },
+            { name: "report", type: "embedded_html", body: shot.replace("0f1e", "2f1e") },
+          ]),
+        "/issues/12/labels": () => Response.json([]),
+        "/issues/12/comments": () => Response.json([]),
+        "/issues/12": () => Response.json({ body: "Fixes the header" }),
+      }),
+    );
+    try {
+      const target = { repo: "acme/web", num: 12, kind: "pull" as const };
+      const result = await gatherCommentBody(env, ws, workspaceName, target, {
+        detectUiChanges: true,
+      });
+      expect(result).toMatchObject({ count: 0, githubAttachments: 1, noUploads: false });
+      expect(result.requirement?.checklist).toEqual([{ label: "Uploads", met: true }]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("counts screenshots attached on GitHub in place of uploads", async () => {
     const { env, ws, workspaceName, kv } = makeTestEnv();
     Object.assign(env, {

@@ -6,8 +6,9 @@
  * `<video>` tag does not render in an artifact, so one becomes a link.
  * Bytes are never copied to GitHub and `gh issue artifact --attach` is
  * never used. A second artifact, type `link`, points at the issue's gallery
- * when it has one. Pull requests are not touched: their artifact page is
- * incomplete (`html_url` is null).
+ * when it has one. Pull requests are not touched here: the GitHub App
+ * mirrors a PR's comment into an artifact server-side when `prArtifacts` is
+ * on (apps/api/src/github-pr-artifact.ts).
  *
  * Reruns find the artifact by name and PATCH it, which keeps GitHub's
  * version history. A failure here is a warning. The preview API can 429,

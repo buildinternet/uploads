@@ -20,6 +20,8 @@ faq:
     a: They follow GitHub's rules for attachments, so an image attached in a private repository needs repository access to view. Files uploaded with uploads are public to anyone with the URL.
   - q: Can I use gh --attach and uploads in the same repository?
     a: Yes. With the uploads GitHub App installed, images and video attached with gh --attach are imported into your workspace and listed in the pull request's attachments comment.
+  - q: Does uploads work with GitHub pull request artifacts?
+    a: Yes. The uploads GitHub App can keep a Markdown artifact on each pull request that mirrors the attachments comment, and it imports images from artifacts that other tools add.
 ---
 
 <section class="lead" id="short">
@@ -118,6 +120,10 @@ paste anywhere, and your workspace keeps them searchable.
 The two work together. With the [uploads GitHub App](/docs/github-app#ingest) installed, an image
 or video attached with `gh --attach` is imported into your workspace. It shows up in search and in
 the pull request's attachments comment next to files the agent uploaded.
+
+The same goes for GitHub's pull request artifacts. Images in a Markdown artifact are imported, and
+the App can [mirror the attachments comment](/docs/attach-pull-request-images#pr-artifacts) into an
+artifact of its own, so the screenshots also show in the pull request's **Artifacts** tab.
 
 <div class="pointer">
   Set up an agent with the CLI:

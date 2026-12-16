@@ -2202,6 +2202,7 @@ describe("workspace comment-settings routes", () => {
       uiPaths: null,
       requireUploads: null,
       issueArtifacts: null,
+      prArtifacts: null,
     });
   });
 
@@ -2228,6 +2229,7 @@ describe("workspace comment-settings routes", () => {
       uiPaths: null,
       requireUploads: null,
       issueArtifacts: null,
+      prArtifacts: null,
     });
 
     // Re-read via GET, independent of the PATCH response, per the brief.
@@ -2243,6 +2245,7 @@ describe("workspace comment-settings routes", () => {
       uiPaths: null,
       requireUploads: null,
       issueArtifacts: null,
+      prArtifacts: null,
     });
 
     const saved = registry.record<{ version?: number }>("acme");
@@ -2345,6 +2348,7 @@ describe("workspace comment-settings routes", () => {
       uiPaths: null,
       requireUploads: null,
       issueArtifacts: null,
+      prArtifacts: null,
     });
     const saved = registry.record<{
       githubCommentShowMetadata?: unknown;
@@ -2516,6 +2520,7 @@ describe("GET /me/workspaces/:name/comment-preview", () => {
       ingestGithubAttachments: true,
       ingestBotAttachments: false,
       adoptLinkedFiles: true,
+      prArtifacts: false,
       uiPaths: [],
       noUploadsComment: "auto",
       checkRequire: [],

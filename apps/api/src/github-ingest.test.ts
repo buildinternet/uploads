@@ -18,6 +18,7 @@ import {
 import { ghPrivateKeyPrefix } from "./github-comment-render";
 import {
   ingestForWebhook,
+  ingestPrArtifactsForWebhook,
   reconcileIngestSource,
   reconcileIngestTarget,
   type IngestSourceRef,
@@ -760,6 +761,101 @@ describe("reconcileIngestSource", () => {
     expect(row?.detachedAt).not.toBeNull();
     const meta = await getFileMetadata(env.DB, WS, KEY);
     expect(meta["gh.detached"]).toBe("true");
+  });
+});
+
+describe("ingestPrArtifactsForWebhook", () => {
+  const artifacts = (rows: unknown[]) => () => new Response(JSON.stringify(rows), { status: 200 });
+
+  it("imports images from a bot's Markdown artifact and skips our own mirror", async () => {
+    const { env: base } = baseEnv();
+    const env = withRegistry(base, { provider: "r2", bucket: "b" } as WorkspaceRecord);
+    await recordRepoLink(env.DB, REPO, WS, "test");
+    const impl = fakeFetch({
+      "/contents/": () => new Response("nf", { status: 404 }),
+      "/pulls/7/artifacts": artifacts([
+        {
+          number: 3,
+          type: "generic",
+          name: "visual diff",
+          body: `![after](${ASSET_URL})`,
+          creator: { login: "github-actions[bot]" },
+        },
+        {
+          number: 4,
+          type: "generic",
+          name: "uploads.sh media",
+          body: `![mirror](${ASSET_URL})`,
+          creator: { login: "uploads-sh[bot]" },
+        },
+      ]),
+      [ASSET_ID]: pngRoute(PNG),
+    });
+    const { putImpl, calls } = spyPut();
+
+    const changed = await withGlobalFetch(impl, () =>
+      ingestPrArtifactsForWebhook(env, { repo: REPO, num: 7 }, { fetchImpl: impl, putImpl }),
+    );
+
+    expect(changed).toBe(true);
+    expect(calls).toHaveLength(1);
+    expect((await ledgerRow(env.DB, REPO, ASSET_ID))?.source).toBe("artifact:3");
+  });
+
+  it("detaches images from an artifact that is gone", async () => {
+    const { env: base } = baseEnv();
+    const env = withRegistry(base, { provider: "r2", bucket: "b" } as WorkspaceRecord);
+    await recordRepoLink(env.DB, REPO, WS, "test");
+    const withArtifact = fakeFetch({
+      "/contents/": () => new Response("nf", { status: 404 }),
+      "/pulls/7/artifacts": artifacts([
+        { number: 3, type: "generic", body: `![after](${ASSET_URL})` },
+      ]),
+      [ASSET_ID]: pngRoute(PNG),
+    });
+    const { putImpl } = spyPut();
+    await withGlobalFetch(withArtifact, () =>
+      ingestPrArtifactsForWebhook(
+        env,
+        { repo: REPO, num: 7 },
+        { fetchImpl: withArtifact, putImpl },
+      ),
+    );
+    const empty = fakeFetch({
+      "/contents/": () => new Response("nf", { status: 404 }),
+      "/pulls/7/artifacts": artifacts([]),
+    });
+
+    const changed = await withGlobalFetch(empty, () =>
+      ingestPrArtifactsForWebhook(env, { repo: REPO, num: 7 }, { fetchImpl: empty, putImpl }),
+    );
+
+    expect(changed).toBe(true);
+    expect((await ledgerRow(env.DB, REPO, ASSET_ID))?.detachedAt).not.toBeNull();
+  });
+
+  it("changes nothing when GitHub won't list artifacts", async () => {
+    const { env: base } = baseEnv();
+    const env = withRegistry(base, { provider: "r2", bucket: "b" } as WorkspaceRecord);
+    await recordRepoLink(env.DB, REPO, WS, "test");
+    const impl = fakeFetch({ "/contents/": () => new Response("nf", { status: 404 }) });
+
+    const changed = await withGlobalFetch(impl, () =>
+      ingestPrArtifactsForWebhook(env, { repo: REPO, num: 7 }, { fetchImpl: impl }),
+    );
+
+    expect(changed).toBe(false);
+  });
+
+  it("no repo link: no fetches", async () => {
+    const { env: base } = baseEnv();
+    const env = withRegistry(base, { provider: "r2", bucket: "b" } as WorkspaceRecord);
+    const fetchImpl = vi.fn(fakeFetch({}));
+
+    await expect(
+      ingestPrArtifactsForWebhook(env, { repo: REPO, num: 7 }, { fetchImpl }),
+    ).resolves.toBe(false);
+    expect(fetchImpl).not.toHaveBeenCalled();
   });
 });
 

@@ -63,14 +63,15 @@ from PR and issue text into the workspace. The same webhook imports public
 Cursor `cursor.com/artifacts/c/art-*` rewrite URLs from that text. To mirror
 an existing `user-attachments` image or `art-*` URL by hand, use `uploads ingest`.
 
-## Issue artifacts
+## Issue and pull request artifacts
 
-GitHub issue artifacts (`gh issue artifact`) are a separate surface from the
-managed comment. They exist on issues. Pull requests keep the managed comment
-only.
+GitHub artifacts (`gh issue artifact`, `gh pr-artifact`) are named Markdown or
+HTML documents on an issue or pull request, separate from the managed comment.
+A pull request shows them in its Artifacts tab, a GitHub preview each viewer
+turns on under Feature preview.
 
-`gh issue artifact create --attach` is the right tool for GitHub-only media
-on an issue plan or root-cause write-up. It copies the bytes to
+`gh issue artifact create --attach` (or `gh pr-artifact publish --attach`) is
+the right tool for GitHub-only media on a plan or root-cause write-up. It copies the bytes to
 `github.com/user-attachments`. That URL is auth-gated. It does not render in
 Slack, docs, or for another agent that cannot sign in to the repo.
 
@@ -95,6 +96,18 @@ under the workspace's Settings → GitHub. Anything not set leaves the next
 layer, and the last layer is on. The stdio MCP `attach` tool takes
 `issueArtifacts: false` for the same one-call opt-out and reads the repo file
 and the workspace setting. The hosted MCP does not write issue artifacts.
+
+Pull request artifacts are off by default. Turn them on with
+`comment.prArtifacts: true` in `.uploads.yml` or **Pull request artifacts**
+under Settings → GitHub. The GitHub App then keeps one Markdown artifact named
+`uploads.sh media` on the PR with the same block as the managed comment, after
+every comment sync. That covers the CLI, the hosted MCP `put`, and staged
+files promoted when the PR opens, so no extra step or flag is needed. There is
+no per-call override.
+
+Images someone else publishes in a pull request's Markdown artifacts (a CI
+visual diff, an agent's report) are imported like dragged-in attachments and
+count toward the "Check for visuals" check.
 
 ## Which surface
 

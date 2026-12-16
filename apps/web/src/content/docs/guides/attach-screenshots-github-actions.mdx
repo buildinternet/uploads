@@ -14,6 +14,8 @@ faq:
     a: Upload them with uploads put and the PR number in a workflow step. The files get stable URLs, and one attachments comment on the PR lists them. Later runs update that comment instead of adding new ones.
   - q: Can I attach test reports and logs, not only images?
     a: Yes. PDFs, logs, CSV, JSON, Markdown, and zip files are listed in the same comment, with their type and size.
+  - q: Can the screenshots show in the pull request's Artifacts tab?
+    a: Yes. With the uploads GitHub App installed and pull request artifacts turned on, the App mirrors the attachments comment into a Markdown artifact on the pull request. If a workflow already publishes its own Markdown artifacts, the App imports the images in them.
   - q: Does this work for pull requests from forks?
     a: Only if the workflow can read the UPLOADS_TOKEN secret. GitHub does not pass repository secrets to workflows triggered by pull requests from forks.
 ---
@@ -29,6 +31,8 @@ A CI job can:
 - Post screenshots from a Playwright or Cypress run to the pull request.
 - Attach non-image artifacts, like a test report or a log, to the same comment.
 - Update one comment on each run instead of adding a new one.
+- Show the same screenshots in the pull request's **Artifacts** tab, with
+  [pull request artifacts](/docs/attach-pull-request-images#pr-artifacts) turned on.
 
 </section>
 

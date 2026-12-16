@@ -24,6 +24,8 @@ export interface RepoCommentConfig {
    * workspace setting applies, and that defaults to on). `false` opts out.
    */
   issueArtifacts?: boolean;
+  /** Mirror the managed comment into a pull request artifact. Off by default. */
+  prArtifacts?: boolean;
   uiPaths?: string[];
   noUploadsComment?: NoUploadsCommentMode;
   checkRequire?: CheckRequirement[];
@@ -39,6 +41,7 @@ export interface WorkspaceCommentDefaults {
   ingestGithubAttachments?: boolean;
   ingestBotAttachments?: boolean;
   adoptLinkedFiles?: boolean;
+  prArtifacts?: boolean;
   uiPaths?: string[];
   /** A boolean is the older form: true = "auto", false = "never". */
   noUploadsComment?: NoUploadsCommentMode | boolean;
@@ -55,6 +58,11 @@ export interface ResolvedCommentOptions {
   ingestGithubAttachments: boolean;
   ingestBotAttachments: boolean;
   adoptLinkedFiles: boolean;
+  /**
+   * Keep a Markdown pull request artifact (GitHub's Artifacts tab) in step
+   * with the managed comment.
+   */
+  prArtifacts: boolean;
   /** Globs for the files that count as UI changes. */
   uiPaths: string[];
   /**
@@ -111,6 +119,9 @@ export const AUTO_COMMENT_OPTIONS: ResolvedCommentOptions = {
   // Default ON for bound repos (issue #701) — binding is already an
   // explicit opt-in relationship, same posture as ingestGithubAttachments.
   adoptLinkedFiles: true,
+  // Off: the Artifacts tab is a per-user GitHub preview, and the artifact
+  // repeats the comment.
+  prArtifacts: false,
   // Empty: the API falls back to its built-in UI file list for both the check
   // and the no-uploads comment.
   uiPaths: [],
@@ -201,6 +212,13 @@ export function parseRepoCommentConfig(
     const v = c.issueArtifacts;
     if (typeof v === "boolean") config.issueArtifacts = v;
     else warnings.push(`issueArtifacts: expected a boolean; dropped`);
+  }
+
+  // prArtifacts: boolean
+  if ("prArtifacts" in c) {
+    const v = c.prArtifacts;
+    if (typeof v === "boolean") config.prArtifacts = v;
+    else warnings.push(`prArtifacts: expected a boolean; dropped`);
   }
 
   // noUploadsComment: "auto" | "always" | "never", or a boolean (true = auto, false = never)
@@ -342,6 +360,7 @@ export function resolveCommentOptions(
       ? { ingestBotAttachments: ws.ingestBotAttachments }
       : {}),
     ...(ws?.adoptLinkedFiles !== undefined ? { adoptLinkedFiles: ws.adoptLinkedFiles } : {}),
+    ...(ws?.prArtifacts !== undefined ? { prArtifacts: ws.prArtifacts } : {}),
     ...(ws?.uiPaths?.length ? { uiPaths: ws.uiPaths } : {}),
     ...(wsNoUploadsComment ? { noUploadsComment: wsNoUploadsComment } : {}),
     ...(ws?.requireUploads ? { checkRequire: ["uploads"] as CheckRequirement[] } : {}),
@@ -360,6 +379,7 @@ export function resolveCommentOptions(
       "ingestGithubAttachments",
       "ingestBotAttachments",
       "adoptLinkedFiles",
+      "prArtifacts",
       "uiPaths",
       "noUploadsComment",
       "checkRequire",

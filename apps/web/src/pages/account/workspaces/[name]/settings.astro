@@ -223,6 +223,14 @@ const tip = {
           >
             <SettingSwitch id="cs-issue-artifacts" label="Issue artifacts" />
           </SettingRow>
+          <SettingRow
+            id="cs-row-pr-artifacts"
+            label="Pull request artifacts"
+            description="On a pull request, keep a Markdown artifact in GitHub's Artifacts tab with the same screenshots as the comment."
+            docsHref="/docs/attach-pull-request-images#pr-artifacts"
+          >
+            <SettingSwitch id="cs-pr-artifacts" label="Pull request artifacts" />
+          </SettingRow>
         </div>
 
         <p class="settings-note muted">
@@ -427,6 +435,7 @@ const tip = {
       const linkToggle = requireElement<HTMLButtonElement>("#cs-link-to-file-page", page);
       const ingestToggle = requireElement<HTMLButtonElement>("#cs-ingest-github-attachments", page);
       const issueArtifactsToggle = requireElement<HTMLButtonElement>("#cs-issue-artifacts", page);
+      const prArtifactsToggle = requireElement<HTMLButtonElement>("#cs-pr-artifacts", page);
       // Fetched as HTMLElement and cast: HTMLSelectElement fails requireElement's
       // `T extends Element` constraint here (see device.astro's wsSelect).
       const noUploadsSelect = requireElement<HTMLElement>(
@@ -620,6 +629,7 @@ const tip = {
           noUploadsComment: noUploadsModeFromSelect(),
           requireUploads: toggleOn(requireToggle),
           issueArtifacts: toggleOn(issueArtifactsToggle),
+          prArtifacts: toggleOn(prArtifactsToggle),
         };
       }
 
@@ -699,6 +709,7 @@ const tip = {
         // the toggle the way ingestion will actually behave.
         paintToggle(ingestToggle, settings.ingestGithubAttachments ?? true);
         paintToggle(issueArtifactsToggle, settings.issueArtifacts ?? true);
+        paintToggle(prArtifactsToggle, settings.prArtifacts ?? false);
         noUploadsSelect.value = settings.noUploadsComment ?? "auto";
         paintToggle(requireToggle, settings.requireUploads ?? false);
         noteInput.value = settings.note ?? "";
@@ -721,6 +732,7 @@ const tip = {
       bindToggle(linkToggle, () => markEdited());
       bindToggle(ingestToggle, () => markEdited());
       bindToggle(issueArtifactsToggle, () => markEdited());
+      bindToggle(prArtifactsToggle, () => markEdited());
       noUploadsSelect.addEventListener("change", () => markEdited());
       bindToggle(requireToggle, () => markEdited());
       widthPxInput.addEventListener("input", () => markEdited());

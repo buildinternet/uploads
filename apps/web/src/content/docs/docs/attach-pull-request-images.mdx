@@ -10,6 +10,7 @@ navGroup: media
 toc:
   - { id: attach, label: Attach files to a PR }
   - { id: issue-artifacts, label: Issue artifacts }
+  - { id: pr-artifacts, label: Pull request artifacts }
   - { id: staging, label: Stage before a PR exists }
   - { id: put, label: Get a URL for a file }
   - { id: before-after, label: Pair a before and after }
@@ -48,7 +49,27 @@ link artifact named `uploads.sh gallery` points at it.
 
 That is on by default. Turn it off for one command with `--no-issue-artifacts`, for one repo with
 [`issueArtifacts: false`](/docs/comment-config#issue-artifacts), or for the workspace under
-**Settings → GitHub**. Pull requests stay on the managed comment only.
+**Settings → GitHub**.
+
+</section>
+
+<section id="pr-artifacts">
+
+## Pull request artifacts <a class="anchor" data-pagefind-ignore href="#pr-artifacts" aria-label="Link to this section">#</a>
+
+GitHub can show pull request artifacts in an **Artifacts** tab next to the conversation. With the
+[GitHub App](/docs/github-app) installed, uploads.sh can keep a Markdown artifact named
+`uploads.sh media` there, a mirror of the managed comment. It updates whenever the comment does,
+whether the files came from the CLI, an agent over MCP, or staging.
+
+The mirror is off by default. Turn it on for one repo with
+[`prArtifacts: true`](/docs/comment-config#pr-artifacts) or for the workspace under
+**Settings → GitHub**. The managed comment stays either way.
+
+Images in Markdown artifacts that people or other tools add to a pull request are imported like
+images dragged into the description, and they count toward the
+[Check for visuals](/docs/github-app#check) check. On private repos only uploads.sh URLs in
+artifacts carry over.
 
 </section>
 

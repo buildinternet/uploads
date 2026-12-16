@@ -82,8 +82,15 @@ named `uploads.sh media` (the same block as the managed comment; images use
 uploads.sh embed or storage URLs; video is a link; no `--attach` and no byte
 copy to GitHub). When the issue has a gallery, it also creates or updates one
 link artifact named `uploads.sh gallery`. A later run finds them by those
-names and updates them in place. Pull requests are unchanged. A GitHub error,
-including HTTP 429, prints a warning and does not fail the attach.
+names and updates them in place. A GitHub error, including HTTP 429, prints a
+warning and does not fail the attach.
+
+Pull requests work differently: the GitHub App, not the CLI, keeps a PR's
+`uploads.sh media` artifact, and only when the repo sets
+`comment.prArtifacts: true` or the workspace turns on **Pull request
+artifacts** under Settings → GitHub. It updates after every comment sync, from
+any client, including hosted MCP `put`. Images in other people's Markdown PR
+artifacts are imported and count toward the check.
 
 Opt out, first match wins:
 
@@ -93,7 +100,8 @@ Opt out, first match wins:
 4. Otherwise on.
 
 The CLI and stdio MCP read that workspace setting from the comment API.
-Hosted MCP has no `attach` tool and does not write issue artifacts.
+Hosted MCP has no `attach` tool and does not write issue artifacts. It does get
+pull request artifacts when the repo turns them on, since the App writes them.
 
 **Attach an already-uploaded object (issue #702).** An `attach` argument that
 doesn't exist on disk but resolves as a workspace object key (e.g.
@@ -1251,7 +1259,8 @@ uploads --api-url http://localhost:8787 doctor
   gallery) is on unless `issueArtifacts` is false, the repo file opts out, or
   the workspace setting is off. `comment.issueArtifact` reports `media` /
   `gallery` or a `warning`. A warning does not fail the tool call. Hosted MCP
-  does not write issue artifacts.
+  does not write issue artifacts. Pull request artifacts (`prArtifacts`) are
+  written by the GitHub App for every client.
 
   **Hosted MCP: branch staging + promote.** There is no `attach` tool
   on the hosted server (no filesystem paths) — use `put` instead:
