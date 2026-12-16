@@ -1,5 +1,11 @@
 # @uploads/plugin
 
+## 0.6.1
+
+### Patch Changes
+
+- a81cd51: Skills now describe GitHub pull request artifacts, so existing plugin installs pick up the new guidance.
+
 ## 0.6.0
 
 ### Minor Changes
