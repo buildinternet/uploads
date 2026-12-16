@@ -13,6 +13,7 @@ toc:
   - { id: file-location, label: File location }
   - { id: precedence, label: Precedence }
   - { id: issue-artifacts, label: Issue artifacts }
+  - { id: pr-artifacts, label: Pull request artifacts }
   - { id: note, label: The note field }
   - { id: fail-closed, label: Fail-closed behavior }
   - { id: preview, label: Preview before committing }
@@ -38,6 +39,8 @@ under a top-level `comment:` map and is optional. With it you can set:
   attachment context.
 - **Issue artifacts** on an issue, on by default: one Markdown artifact with the comment's media,
   and a gallery link when the issue has a gallery. See [Issue artifacts](#issue-artifacts).
+- **Pull request artifacts**, off by default: a Markdown artifact that mirrors the managed comment.
+  See [Pull request artifacts](#pr-artifacts).
 - **Which files count as UI changes**, and **which screenshots a UI change must have** before the
   "Check for visuals" check passes. See [Require screenshots on pull requests](/docs/require-screenshots).
 
@@ -92,6 +95,10 @@ comment:
   # already in this repo's own bound workspace are adopted; links to any
   # other workspace's files are ignored. On by default for bound repos.
   adoptLinkedFiles: true
+
+  # Whether the GitHub App keeps a Markdown artifact named "uploads.sh media"
+  # on each pull request, mirroring the managed comment. Off by default.
+  prArtifacts: false
 
   # Files that count as UI changes. A PR that changes one and has nothing
   # attached gets a short comment on how to add screenshots, and the
@@ -181,7 +188,7 @@ setting, then on. See [Issue artifacts](#issue-artifacts).
 An issue attach keeps one Markdown artifact named `uploads.sh media` next to the managed comment,
 and a link artifact named `uploads.sh gallery` when the issue has a gallery. Images use their
 uploads.sh URL. Video is a link. The file bytes stay on uploads.sh. A later attach updates each
-artifact by name. Pull requests keep the managed comment only.
+artifact by name.
 
 This is on unless something turns it off. The first match wins:
 
@@ -196,6 +203,26 @@ comment:
 ```
 
 If GitHub rejects the write, the command prints a warning. The upload and the comment still succeed.
+
+</section>
+
+<section id="pr-artifacts">
+
+## Pull request artifacts <a class="anchor" data-pagefind-ignore href="#pr-artifacts" aria-label="Link to this section">#</a>
+
+With `prArtifacts` on, the [GitHub App](/docs/github-app) keeps a Markdown artifact named
+`uploads.sh media` on each pull request, with the same media as the managed comment. It updates
+whenever the comment does, and is removed when the last file comes off the PR. The comment stays
+either way.
+
+```yaml title=".uploads.yml" frame="code"
+comment:
+  prArtifacts: true
+```
+
+It is off unless this file or **Pull request artifacts** under the workspace's
+**Settings → GitHub** turns it on. A failed write is logged and retried on the next sync. It never
+blocks the comment or the check.
 
 </section>
 

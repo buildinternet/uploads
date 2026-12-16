@@ -207,6 +207,11 @@ export interface WorkspaceRecord {
    * workspace out. A repo's `.uploads.yml` `issueArtifacts` wins over this.
    */
   githubIssueArtifacts?: boolean;
+  /**
+   * Workspace default for pull request artifacts. Absent means off. A repo's
+   * `.uploads.yml` `prArtifacts` wins over this.
+   */
+  githubPrArtifacts?: boolean;
   /** Workspace default for the repo `adoptLinkedFiles` knob. */
   githubAdoptLinkedFiles?: boolean;
   /**

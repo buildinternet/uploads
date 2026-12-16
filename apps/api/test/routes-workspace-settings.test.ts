@@ -242,6 +242,7 @@ describe("GET/PATCH /v1/workspaces/:workspace/comment-settings", () => {
       uiPaths: null,
       requireUploads: null,
       issueArtifacts: null,
+      prArtifacts: null,
     });
   });
 
@@ -446,6 +447,23 @@ describe("GET/PATCH /v1/workspaces/:workspace/comment-settings", () => {
       registry.record<{ githubIssueArtifacts?: boolean }>("acme")?.githubIssueArtifacts,
     ).toBeUndefined();
     expect((await patch({ issueArtifacts: "yes" })).status).toBe(400);
+  });
+
+  it("PATCH stores prArtifacts and rejects a non-boolean", async () => {
+    const { env, registry } = makeEnv({ role: "admin" });
+    const patch = (body: unknown) =>
+      app.request(
+        "/v1/workspaces/acme/comment-settings",
+        {
+          method: "PATCH",
+          headers: { ...sessionHeaders, "content-type": "application/json" },
+          body: JSON.stringify(body),
+        },
+        env,
+      );
+    expect(await (await patch({ prArtifacts: true })).json()).toMatchObject({ prArtifacts: true });
+    expect(registry.record<{ githubPrArtifacts?: boolean }>("acme")?.githubPrArtifacts).toBe(true);
+    expect((await patch({ prArtifacts: "yes" })).status).toBe(400);
   });
 
   it("PATCH rejects a non-boolean ingestGithubAttachments with 400", async () => {

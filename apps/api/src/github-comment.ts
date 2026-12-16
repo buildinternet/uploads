@@ -107,6 +107,8 @@ export async function gatherCommentBody(
   importsAttachments: boolean;
   /** The repo's AI notes (`check.ai`); empty when it has none on. */
   aiNotes: AiNote[];
+  /** The repo mirrors the comment into a pull request artifact (`prArtifacts`). */
+  prArtifacts: boolean;
 }> {
   // Resolve repo `.uploads.yml` (if any) against the workspace's own comment
   // defaults (issue #307). Never throws — a fetch/App degradation collapses
@@ -197,6 +199,7 @@ export async function gatherCommentBody(
       githubAttachments,
       importsAttachments: options.ingestGithubAttachments,
       aiNotes,
+      prArtifacts: options.prArtifacts,
     };
   }
 
@@ -219,6 +222,7 @@ export async function gatherCommentBody(
     githubAttachments,
     importsAttachments: options.ingestGithubAttachments,
     aiNotes,
+    prArtifacts: options.prArtifacts,
   };
 }
 

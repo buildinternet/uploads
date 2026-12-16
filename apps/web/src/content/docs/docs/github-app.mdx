@@ -123,7 +123,9 @@ comment. It does this on create and on edit. Imported files carry the same `gh.*
 uploads, so they show up in search and on the "From GitHub" rail of file pages. They survive even
 if the original host's copy goes away. They also appear in the managed attachments comment and
 count toward the check, so the comment stays the full set of visuals for the PR, even when the same
-images are inline in the description.
+images are inline in the description. Images in a PR's Markdown
+[artifacts](/docs/attach-pull-request-images#pr-artifacts) are imported the same way, except the
+`uploads.sh media` mirror the App writes itself.
 
 Viewer pages (`/artifacts/v/`) and login-walled agent artifact links are skipped — turn
 on **Allow posting artifacts to GitHub** in the Cursor dashboard so the PR gets a public link.
@@ -184,7 +186,9 @@ To make the check fail when a UI change is missing screenshots, and to block mer
 The App asks for three permissions:
 
 - **Issues and Pull requests, read & write.** Reads titles and state, and posts the one managed
-  attachments comment. It never touches other comments, PR descriptions, or your code.
+  attachments comment. With [pull request artifacts](/docs/attach-pull-request-images#pr-artifacts)
+  turned on, it also keeps one `uploads.sh media` artifact. It never touches other comments, PR
+  descriptions, other artifacts, or your code.
 - **Checks, read & write.** Shows the [Check for visuals](#check) check on pull requests. It only creates
   and updates its own check. It can't change, re-run, or cancel your CI.
 - **Single file, read.** Reads the repo's comment settings file (`.uploads.yml` and its five
@@ -203,6 +207,9 @@ _Subscribe to events_):
   fully without it.
 - **Recommended — `repository`.** When a repo is made private, its PR and issue titles stop showing
   on public pages right away. Without it, those cached titles expire on their own within 24 hours.
+- **Recommended — `check_suite`.** Re-imports pull request artifacts after CI finishes, for
+  workflows that publish screenshots as artifacts. Without it, artifacts are picked up on the next
+  push or PR edit.
 
 `uploads github doctor` checks the `issues`, `pull_request`, and `issue_comment` subscriptions
 directly and reports anything missing.

@@ -10,6 +10,7 @@
 import { withSpan } from "@uploads/observability/tracing";
 import { recordAdoptionSafe } from "./adoption";
 import { gatherCommentBody, upsertBotComment } from "./github-comment";
+import { syncPrArtifact } from "./github-pr-artifact";
 import { syncUploadsCheck } from "./github-check-run";
 import { fetchPrActors, githubAppConfig, installationForRepo } from "./github-app";
 import type { GithubAppConfig } from "./github-app";
@@ -295,6 +296,7 @@ async function postManagedCommentUntraced(
     commentUrl: "commentUrl" in result ? result.commentUrl : null,
     workspaceName,
   });
+  await syncPrArtifact(env, cfg, installId, target, gathered, workspaceName);
   // Empty + no existing comment: nothing posted, nothing to claim.
   if (result.action === "skipped") return { posted: true, action: "skipped", count: 0 };
 

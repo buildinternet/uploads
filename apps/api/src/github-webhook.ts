@@ -32,13 +32,18 @@ import {
   installationInfoKey,
 } from "./github-app";
 import { commentCacheKey, gatherCommentBody, upsertBotComment } from "./github-comment";
+import { syncPrArtifact } from "./github-pr-artifact";
 import { checksDeniedKey, syncUploadsCheck } from "./github-check-run";
 import { bumpPublicTitleEpoch, titleCacheKeys } from "./github-titles";
 import { applyPrActivityWebhook, type PrState } from "./github-pr-activity";
 import { ATTACHMENTS_MARKER } from "./github-comment-render";
 import { findObjectsByMetadata, setFileMetadata } from "./file-metadata";
 import type { GhTarget } from "./github-comment-render";
-import { ingestForWebhook, type IngestSourceRef } from "./github-ingest";
+import {
+  ingestForWebhook,
+  ingestPrArtifactsForWebhook,
+  type IngestSourceRef,
+} from "./github-ingest";
 import {
   adoptLinkedFilesForWebhook,
   hasLinkCandidate,
@@ -110,6 +115,18 @@ function repoFullNames(value: unknown): string[] {
 
 /** `pull_request` actions that trigger auto-promotion (a fresh/updated head to promote from). */
 const PROMOTE_ACTIONS = new Set(["opened", "reopened", "synchronize"]);
+
+/**
+ * `pull_request` actions that re-read the PR's artifacts. GitHub has no
+ * artifact webhook, so PR activity (and a finished check suite) stands in.
+ */
+const ARTIFACT_ACTIONS = new Set([
+  "opened",
+  "reopened",
+  "synchronize",
+  "edited",
+  "ready_for_review",
+]);
 
 /** `pull_request` actions whose payload title/state goes onto the PR rollup row. */
 const PR_ACTIVITY_ACTIONS = new Set(["opened", "edited", "closed", "reopened"]);
@@ -235,6 +252,7 @@ async function gatherAndUpsert(
     commentUrl: "commentUrl" in result ? result.commentUrl : null,
     workspaceName: link.workspaceName,
   });
+  await syncPrArtifact(env, cfg, installId, target, gathered, link.workspaceName);
   return "degrade" in result ? null : result.action;
 }
 
@@ -428,6 +446,9 @@ export interface WebhookEvent {
   ingest?: IngestSourceRef;
   /** Opt-in uploads.sh link adoption. Source ref only, like `ingest`. */
   adopt?: AdoptSourceRef;
+  /** PR activity or a finished check suite → import images from the PR's
+   * artifacts (same knob as `ingest`). */
+  artifacts?: { repo: string; num: number };
   /** Write-through for `repoIsPrivate`'s cache, saving a GitHub API call. */
   privacy?: { repo: string; isPrivate: boolean };
   /** `repository` privatized: lowercased `owner/name` whose public-title
@@ -559,6 +580,30 @@ export function extractWebhookEvent(eventType: string, payload: unknown): Webhoo
     ) {
       ev.merge = { repo, num: pr.number };
     }
+    if (
+      typeof action === "string" &&
+      ARTIFACT_ACTIONS.has(action) &&
+      typeof repo === "string" &&
+      typeof pr?.number === "number" &&
+      // Same fork guard as promote; check_suite lists same-repo PRs only too.
+      typeof pr.head?.repo?.full_name === "string" &&
+      pr.head.repo.full_name.toLowerCase() === repo.toLowerCase()
+    ) {
+      ev.artifacts = { repo, num: pr.number };
+    }
+  } else if (eventType === "check_suite") {
+    // CI that publishes artifacts finishes after the push event, so a
+    // completed suite re-reads them. GitHub lists only same-repo PRs here.
+    const cs = p as {
+      action?: unknown;
+      repository?: { full_name?: unknown };
+      check_suite?: { pull_requests?: { number?: unknown }[] };
+    };
+    const repo = cs.repository?.full_name;
+    const num = cs.check_suite?.pull_requests?.[0]?.number;
+    if (cs.action === "completed" && typeof repo === "string" && typeof num === "number") {
+      ev.artifacts = { repo, num };
+    }
   } else if (eventType === "repository") {
     // Keyed by the lowercased name, as the title caches are. The action is
     // authoritative, not `repository.private`.
@@ -620,6 +665,7 @@ export function extractWebhookEvent(eventType: string, payload: unknown): Webhoo
     ev.reconcile ||
     ev.ingest ||
     ev.adopt ||
+    ev.artifacts ||
     ev.merge ||
     ev.privacy ||
     ev.privatized ||
@@ -692,6 +738,9 @@ export async function processWebhookEvent(env: Env, ev: WebhookEvent): Promise<v
   if (recheck) {
     want(await recheckForGithubAttachments(env, recheck.repo, recheck.num));
   }
+  if (ev.artifacts && (await ingestPrArtifactsForWebhook(env, ev.artifacts))) {
+    want(await recheckForGithubAttachments(env, ev.artifacts.repo, ev.artifacts.num));
+  }
   let adoptKey: string | null = null;
   if (ev.adopt) {
     const link = await adoptLinkedFilesForWebhook(env, ev.adopt, { deferSync: true });
@@ -729,6 +778,7 @@ async function processInline(env: Env, ev: WebhookEvent): Promise<void> {
         reconcile: ev.reconcile ?? null,
         ingest: ev.ingest ?? null,
         adopt: ev.adopt ?? null,
+        artifacts: ev.artifacts ?? null,
         merge: ev.merge ?? null,
         privatized: ev.privatized ?? null,
         error: err instanceof Error ? err.message : String(err),

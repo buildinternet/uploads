@@ -11,6 +11,7 @@ import { githubFetch, githubHeaders, repoInstallationToken } from "./github-app"
 import { getMetadataForKeys } from "./file-metadata";
 import { dbFor } from "./db-session";
 import { extractIngestAttachments, extractRepoMediaLinks } from "./github-attachment-extract";
+import { PR_MEDIA_ARTIFACT_NAME } from "./github-pr-artifact";
 
 const LABELS: Record<CheckRequirement, string> = {
   uploads: "Uploads",
@@ -193,11 +194,26 @@ function attachmentsIn(
 }
 
 /**
+ * Images and videos in one pull request artifact. Bots count here, unlike
+ * comments: publishing an artifact takes Pull requests write, and CI is the
+ * usual author. Our own mirror and HTML artifacts don't count.
+ */
+function attachmentsInArtifact(artifact: {
+  name?: unknown;
+  type?: unknown;
+  body?: unknown;
+}): number {
+  if (artifact.name === PR_MEDIA_ARTIFACT_NAME || typeof artifact.body !== "string") return 0;
+  if ((artifact.type ?? "generic") !== "generic") return 0;
+  return extractIngestAttachments(artifact.body).length;
+}
+
+/**
  * Images and videos people attached on GitHub itself (dragged into the PR
- * description or a comment), counted from the text whether or not the
- * workspace imports them, so a contributor without uploads.sh still meets
- * the `uploads` requirement. Reads the first 100 comments only. Zero on any
- * GitHub failure.
+ * description or a comment, or in a pull request artifact), counted from
+ * the text whether or not the workspace imports them, so a contributor
+ * without uploads.sh still meets the `uploads` requirement. Reads the first
+ * 100 comments and artifacts only. Zero on any GitHub failure.
  */
 export async function githubAttachmentCount(
   env: Env,
@@ -208,14 +224,19 @@ export async function githubAttachmentCount(
     const token = await repoInstallationToken(env, target.repo, fetchImpl);
     if (!token) return 0;
     const base = `https://api.github.com/repos/${target.repo}/issues/${target.num}`;
-    const [issue, comments] = await Promise.all(
-      [base, `${base}/comments?per_page=100`].map(async (url) => {
+    const [issue, comments, artifacts] = await Promise.all(
+      [
+        base,
+        `${base}/comments?per_page=100`,
+        `https://api.github.com/repos/${target.repo}/pulls/${target.num}/artifacts?commit_oid=all&per_page=100`,
+      ].map(async (url) => {
         const res = await githubFetch(fetchImpl, url, { headers: githubHeaders(token) });
         return res.ok ? await res.json().catch(() => null) : null;
       }),
     );
     let count = attachmentsIn(issue as Parameters<typeof attachmentsIn>[0], target.repo);
     if (Array.isArray(comments)) for (const c of comments) count += attachmentsIn(c, target.repo);
+    if (Array.isArray(artifacts)) for (const a of artifacts) count += attachmentsInArtifact(a);
     return count;
   } catch {
     return 0;

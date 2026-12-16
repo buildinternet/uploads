@@ -69,14 +69,21 @@ import { findRepoLinkStrict } from "./github-repo-links";
 import { resolveRepoCommentOptions } from "./repo-comment-config";
 import { loadWorkspaceRecord, type WorkspaceRecord } from "./workspace";
 import { dbFor } from "./db-session";
+import { PR_MEDIA_ARTIFACT_NAME } from "./github-pr-artifact";
 
 export interface IngestSourceRef {
   repo: string;
   kind: "pull" | "issues";
   num: number;
-  /** "body" or "comment:<id>" — the ledger's `source` column. */
+  /**
+   * "body", "comment:<id>", or "artifact:<number>" (a pull request
+   * artifact) — the ledger's `source` column.
+   */
   source: string;
 }
+
+/** Ledger source for a pull request artifact, by its number on the PR. */
+export const ARTIFACT_SOURCE_PREFIX = "artifact:";
 
 export interface IngestSummary {
   /** Object keys newly written this pass. */
@@ -615,6 +622,9 @@ async function signedAttachmentUrls(
   ref: IngestSourceRef,
 ): Promise<Map<string, string>> {
   const out = new Map<string, string>();
+  // The artifacts API returns no rendered HTML, so a private repo's
+  // artifact images have no signed URL to fall back on.
+  if (ref.source.startsWith(ARTIFACT_SOURCE_PREFIX)) return out;
   const res = await githubFetch(fetchImpl, sourceUrl(ref), {
     headers: { ...githubHeaders(token), accept: "application/vnd.github.html+json" },
   });
@@ -644,6 +654,155 @@ async function fetchSourceText(
   if (!res.ok) throw new Error(`github source fetch failed: ${res.status}`);
   const body = (await res.json()) as { body?: string | null; user?: { login?: string } };
   return { text: body.body ?? null, author: body.user?.login ?? null };
+}
+
+interface PrArtifactRow {
+  number: number;
+  name?: string;
+  type?: string;
+  body?: string | null;
+  creator?: { login?: string };
+}
+
+/**
+ * A PR's Markdown artifacts, newest retained version of each whatever its
+ * commit, or null when GitHub won't list them (preview off, 404, outage).
+ * One page of 100: far beyond what a PR carries. Our own mirror
+ * (`uploads.sh media`) is left out; it only repeats uploads.sh URLs.
+ */
+async function listPrArtifacts(
+  fetchImpl: typeof fetch,
+  token: string,
+  repo: string,
+  num: number,
+): Promise<PrArtifactRow[] | null> {
+  try {
+    const res = await githubFetch(
+      fetchImpl,
+      `https://api.github.com/repos/${repo}/pulls/${num}/artifacts?commit_oid=all&per_page=100`,
+      { headers: githubHeaders(token) },
+    );
+    if (!res.ok) return null;
+    const rows = (await res.json().catch(() => null)) as PrArtifactRow[] | null;
+    if (!Array.isArray(rows)) return null;
+    return rows.filter(
+      (row) =>
+        typeof row.number === "number" &&
+        (row.type ?? "generic") === "generic" &&
+        row.name !== PR_MEDIA_ARTIFACT_NAME,
+    );
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Reconcile every Markdown artifact on a PR, then detach images from
+ * artifacts that are gone. Artifacts count whoever posted them: writing one
+ * takes Pull requests write, so the bot-author junk filter (#690) that
+ * guards comments doesn't apply. Returns the merged summary, or null when
+ * the artifacts couldn't be listed (nothing is detached then).
+ */
+async function reconcilePrArtifacts(
+  env: Env,
+  ws: WorkspaceRecord,
+  workspaceName: string,
+  target: { repo: string; num: number },
+  token: string,
+  deps: IngestDeps,
+): Promise<IngestSummary | null> {
+  const fetchImpl = deps.fetchImpl ?? fetch;
+  const rows = await listPrArtifacts(fetchImpl, token, target.repo, target.num);
+  if (!rows) return null;
+  const summary = emptySummary();
+  const seen = new Set<string>();
+  for (const row of rows) {
+    const ref: IngestSourceRef = {
+      repo: target.repo,
+      kind: "pull",
+      num: target.num,
+      source: `${ARTIFACT_SOURCE_PREFIX}${row.number}`,
+    };
+    seen.add(ref.source);
+    mergeSummary(
+      summary,
+      await reconcileIngestSource(
+        env,
+        ws,
+        workspaceName,
+        ref,
+        row.body ?? "",
+        row.creator?.login ?? null,
+        { ...deps, token, ingestBotAuthors: true },
+      ),
+    );
+  }
+  // A deleted artifact is simply absent from the list.
+  const db = dbFor(env);
+  const ledger = await ledgerRowsForTarget(db, target.repo, "pull", target.num);
+  for (const row of ledger) {
+    if (row.detachedAt !== null) continue;
+    if (!row.source.startsWith(ARTIFACT_SOURCE_PREFIX) || seen.has(row.source)) continue;
+    await updateFileMetadataValue(db, row.workspace, row.objectKey, "gh.detached", "true");
+    await setLedgerDetached(db, target.repo, row.assetId, new Date().toISOString());
+    summary.detached.push(row.objectKey);
+  }
+  return summary;
+}
+
+/**
+ * Webhook entry point for a PR's artifacts. GitHub sends no artifact
+ * event, so PR activity and finished check suites wake this instead.
+ * Same no-op rules as `ingestForWebhook` (unlinked repo, import off).
+ * Resolves true when an image was imported, reattached or detached, so the
+ * caller knows the comment and check need a re-sync.
+ */
+export async function ingestPrArtifactsForWebhook(
+  env: Env,
+  target: { repo: string; num: number },
+  deps: IngestDeps = {},
+): Promise<boolean> {
+  const link = await findRepoLinkStrict(dbFor(env), target.repo);
+  if (!link) return false;
+  const ws = await loadWorkspaceRecord(env, link.workspaceName);
+  if (!ws) return false;
+  const { options } = await resolveRepoCommentOptions(env, ws, target.repo);
+  if (!options.ingestGithubAttachments) return false;
+
+  const fetchImpl = deps.fetchImpl ?? fetch;
+  const cfg = githubAppConfig(env);
+  if (!cfg) return false;
+  const installationId = await installationForRepo(env, cfg, target.repo, fetchImpl);
+  if (installationId === null) return false;
+  const token = await installationToken(env, cfg, installationId, fetchImpl);
+  if (!token) throw new Error("github installation token mint failed");
+  const mode = await resolveGhKeyContextSafe(
+    env,
+    link.workspaceName,
+    { repo: target.repo, branch: "" },
+    "github-ingest",
+  );
+
+  const summary = await reconcilePrArtifacts(env, ws, link.workspaceName, target, token, {
+    ...deps,
+    mode,
+  });
+  if (!summary) return false;
+  if (summary.skipped.length > 0) {
+    console.warn(
+      JSON.stringify({
+        message: "github ingest skipped attachments",
+        repo: target.repo,
+        kind: "pull",
+        num: target.num,
+        source: "artifacts",
+        skipped: summary.skipped,
+      }),
+    );
+  }
+  return (
+    summary.ingested.length > 0 || summary.reattached.length > 0 || summary.detached.length > 0
+  );
 }
 
 /**
@@ -828,6 +987,20 @@ export async function reconcileIngestTarget(
 
     if (comments.length < PER_PAGE) break;
     if (page === MAX_PAGES) sawFullFinalPage = true;
+  }
+
+  // Pull request artifacts carry their own sources and their own deletion
+  // check. Mark every artifact source seen so the orphan pass below leaves
+  // them to it, including when the list failed.
+  if (target.kind === "pull") {
+    const artifacts = await reconcilePrArtifacts(env, ws, workspaceName, target, token, {
+      ...deps,
+      mode,
+    });
+    if (artifacts) mergeSummary(merged, artifacts);
+    for (const row of await ledgerRowsForTarget(dbFor(env), target.repo, "pull", target.num)) {
+      if (row.source.startsWith(ARTIFACT_SOURCE_PREFIX)) seenSources.add(row.source);
+    }
   }
 
   if (sawFullFinalPage) {

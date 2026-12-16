@@ -98,7 +98,24 @@ describe("extractWebhookEvent", () => {
     expect(ev).toEqual({
       keys: ["ghref:acme/web#7", "ghref:pub:acme/web#7"],
       promote: { repo: "Acme/Web", num: 7, branch: "feat" },
+      artifacts: { repo: "Acme/Web", num: 7 },
     });
+  });
+
+  it("re-reads PR artifacts when a check suite completes", () => {
+    const ev = extractWebhookEvent("check_suite", {
+      action: "completed",
+      repository: { full_name: "acme/web" },
+      check_suite: { pull_requests: [{ number: 7 }] },
+    });
+    expect(ev?.artifacts).toEqual({ repo: "acme/web", num: 7 });
+    expect(
+      extractWebhookEvent("check_suite", {
+        action: "requested",
+        repository: { full_name: "acme/web" },
+        check_suite: { pull_requests: [{ number: 7 }] },
+      }),
+    ).toBeNull();
   });
 
   it("keeps the ref invalidation but drops promote for a fork-head PR", () => {

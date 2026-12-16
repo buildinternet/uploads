@@ -214,9 +214,10 @@ On an issue, attach also keeps one Markdown GitHub issue artifact named
 URLs; video is a link) and, when the issue has a gallery, one link artifact
 named `uploads.sh gallery`. This is on unless `--no-issue-artifacts` is
 passed, `.uploads.yml` sets `comment.issueArtifacts: false`, or the workspace
-turns it off under Settings → GitHub. That order is the precedence. Pull
-requests keep the managed comment only. An artifact failure warns and does
-not fail the attach.
+turns it off under Settings → GitHub. That order is the precedence. An
+artifact failure warns and does not fail the attach. On a pull request the
+GitHub App keeps the `uploads.sh media` artifact instead, and only when the
+repo sets `comment.prArtifacts: true` or the workspace turns it on.
 
 **Re-upload / hot-swap.** Overwrite behavior depends on the key (issue #174).
 `attach`, `put --pr`, and `put --issue` always overwrite the object in place,

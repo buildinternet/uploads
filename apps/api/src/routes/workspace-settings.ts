@@ -201,6 +201,7 @@ const COMMENT_SETTINGS_KEYS = [
   "uiPaths",
   "requireUploads",
   "issueArtifacts",
+  "prArtifacts",
 ] as const;
 type CommentSettingsKey = (typeof COMMENT_SETTINGS_KEYS)[number];
 
@@ -216,6 +217,7 @@ const COMMENT_SETTINGS_RECORD_FIELD: Record<CommentSettingsKey, keyof WorkspaceR
   uiPaths: "githubUiPaths",
   requireUploads: "githubRequireUploads",
   issueArtifacts: "githubIssueArtifacts",
+  prArtifacts: "githubPrArtifacts",
 };
 
 type CommentSettingsValue = string | number | boolean | string[];
@@ -341,6 +343,17 @@ function validateCommentSettingsPatch(body: unknown): CommentSettingsPatch {
     patch.issueArtifacts = value;
   }
 
+  if ("prArtifacts" in record) {
+    const value = record.prArtifacts;
+    if (value !== null && typeof value !== "boolean") {
+      throw new ValidationError("prArtifacts must be a boolean or null", {
+        code: "invalid_settings",
+        details: { field: "prArtifacts" },
+      });
+    }
+    patch.prArtifacts = value;
+  }
+
   // uiPaths: a list of globs, trimmed; blank entries dropped. An empty list
   // clears the field, like `null`.
   if ("uiPaths" in record) {
@@ -402,6 +415,7 @@ function commentSettingsResponse(record: WorkspaceRecord) {
     uiPaths: record.githubUiPaths ?? null,
     requireUploads: record.githubRequireUploads ?? null,
     issueArtifacts: record.githubIssueArtifacts ?? null,
+    prArtifacts: record.githubPrArtifacts ?? null,
   };
 }
 
