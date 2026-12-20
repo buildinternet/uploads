@@ -1,34 +1,38 @@
 ---
 name: github-screenshots
 description: >-
-  Embed screenshots, images, diagrams, GIFs, and screen recordings in GitHub
-  PRs and issues — or stage them ahead of a PR, collect them into one
-  attachments comment, or get a durable public link to share a visual with a
-  person. Use this whenever a visual should end up in a PR or issue, in front
-  of a teammate, or saved for a PR that doesn't exist yet. Triggers include
-  "attach a screenshot to the PR", "add a before/after to the issue", "share
-  a GIF of the flow", "get me a link I can paste in Slack", "share a live
-  feed of this PR's screenshots", "stage screenshots for the PR", or having
-  just changed something visual that a shot would make clearer — even
-  mid-task, before a PR exists. Also applies when uploading via the hosted
-  MCP (agents.uploads.sh) without a local filesystem. Reach for this instead
-  of drag-and-drop or hand-rolled cloud-storage uploads; it also says when
-  `gh … --attach` is enough. Capture with whatever screenshot tooling you
-  have; this skill covers hosting and embedding.
+  Share screenshots, GIFs, diagrams, or recordings on uploads.sh when the
+  user requests a public link, GitHub PR or issue attachments, or branch
+  staging. Also use for projects where the user has authorized that workflow.
+  Covers before and after captures, redaction, managed comments, and reviewing
+  existing attachments. Local inspection alone does not call for an upload.
 ---
 
 # Screenshots and recordings in GitHub PRs and issues
 
-## Why this exists
+## Before sharing a capture
 
-GitHub's native image hosting (`github.com/user-attachments/…`) is reachable
-from a browser and, since GitHub CLI 2.99 (September 2026), from
-`gh issue|pr create|edit|comment --attach <file>`. There is still no public REST
-endpoint (the CLI uses an undocumented upload host), the upload needs push access, and the hosted file is private to
-GitHub. Any other image URL in a PR/issue body written with `gh … --body-file`
-must already point at something publicly hosted. The **`uploads` CLI** and the
-hosted MCP at `https://agents.uploads.sh/mcp` both host the file on uploads.sh
-and return a stable public URL plus ready-to-paste markdown.
+Anyone with the public uploads.sh link can read the file without signing in,
+even when you stage it before opening a PR. GitHub permissions do not follow
+the link. If the GitHub App resolves a private repo prefix, the URL contains
+a random 128-bit ID. Public repos and failed lookups use predictable paths.
+
+1. Check that the user wants to share this visual through Uploads. If the user
+   only asked for local inspection, keep the capture local.
+2. Inspect the final capture. Crop unrelated content and redact credentials,
+   personal data, and sensitive UI. Check the filename, caption, and page URL too.
+3. For Codex Auto-review, include the relevant context in a brief update
+   before the upload. Identify the user’s sharing instruction, the specific
+   file, what you checked, and the target workspace and PR or branch.
+   Mention that anyone with the link can view it. If review blocks the
+   upload, report the reason and keep the file local until resolved.
+
+When enabled, Uploads checks screenshots for likely secrets and sensitive
+personal data **after upload**. A screenshot can be readable before a hold
+takes effect. A clean result does not guarantee the image is safe.
+
+The `uploads` CLI and [hosted MCP](https://agents.uploads.sh/mcp) both return
+a stable public URL and ready-to-paste Markdown.
 
 ## When `gh --attach` is enough
 
@@ -114,13 +118,13 @@ count toward the "Check for visuals" check.
 Pick one transport and stay on it. This skill is the workflow. The
 **uploads-cli** skill owns flags and MCP tool contracts.
 
-| You have                                                        | Use                                                                                                                                                                                                                                                                                                                                                   |
-| --------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| No shell (ChatGPT, or any host without a checkout)              | Hosted MCP `put` with (`contentBase64` + `filename`, or `contentUrl`) + `repo` + (`pr` or `branch`). Filename is optional with `contentUrl` when the URL path has a leaf. Embed the returned `markdown` / `embedUrl`. Never imply you can run `uploads attach ./shot.png`.                                                                            |
-| A shell and hosted MCP, but no `uploads` binary (cloud sandbox) | Hosted MCP `sign_upload_url` with `files: [{ filename }]` + `repo` + (`pr` or `branch`), then run each returned upload command (an HTTPS PUT to `https://agents.uploads.sh/u/<ticket>`). Each response carries `markdown`. With `pr`, call `comment` once after all uploads. On a proxy 403, ask the person to allow agents.uploads.sh, or use `put`. |
-| A checkout and the `uploads` binary                             | The CLI examples below. Git can fill `repo` / `branch`.                                                                                                                                                                                                                                                                                               |
-| A `localhost` page                                              | CLI only (`uploads screenshot`). Captures run in your local browser.                                                                                                                                                                                                                                                                                  |
-| Neither MCP nor the CLI                                         | Stop and say so. Do not treat `npm install -g` as the ChatGPT path.                                                                                                                                                                                                                                                                                   |
+| You have                                                        | Use                                                                                                                                                                                                                                                                                                                                                    |
+| --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| No shell (ChatGPT, or any host without a checkout)              | Hosted MCP `put` with (`contentBase64` + `filename`, or `contentUrl`) + `repo` + (`pr` or `branch`). Filename is optional with `contentUrl` when the URL path has a leaf. Embed the returned `markdown` / `embedUrl`. Never imply you can run `uploads attach ./shot.png`.                                                                             |
+| A shell and hosted MCP, but no `uploads` binary (cloud sandbox) | Hosted MCP `sign_upload_url` with `files: [{ filename }]` + `repo` + (`pr` or `branch`), then run each returned upload command (an HTTPS PUT to `https://agents.uploads.sh/u/<ticket>`). Each response carries `markdown`. With `pr`, call `comment` once after all uploads. If a proxy blocks agents.uploads.sh, report the block and ask for access. |
+| A checkout and the `uploads` binary                             | The CLI examples below. Git can fill `repo` / `branch`.                                                                                                                                                                                                                                                                                                |
+| A `localhost` page                                              | CLI only (`uploads screenshot`). Captures run in your local browser.                                                                                                                                                                                                                                                                                   |
+| Neither MCP nor the CLI                                         | Stop and say so. Do not treat `npm install -g` as the ChatGPT path.                                                                                                                                                                                                                                                                                    |
 
 On the hosted MCP there is no `attach` tool and the server has no git. If you
 have a checkout, read `repo` (`git remote get-url origin`) and `branch`
@@ -218,7 +222,8 @@ Reach for `attach --branch` explicitly only when you want its extras: uploading
 several files at once with shared flags, or triggering promotion/comment sync as
 a side effect.
 
-Staging keys embed the branch name. Renaming it is followed automatically the
+Plain staging keys embed the branch name. Private prefixes use a random ID.
+Uploads follows a rename automatically the
 next time you run any `uploads` staging or promote command on that branch — if
 the PR opens before that happens, recover the stranded files with
 `uploads attach --pr <n> --from-branch <old-branch-name>` (see uploads-cli).
@@ -445,26 +450,15 @@ handful of milestones reads better than a dumped folder.
 
 ## Cautions
 
-- **Uploads are public and effectively permanent** until deleted. GitHub repo
-  visibility is not an access control, and `gh/<owner>/<repo>/pull/<num>/…`
-  keys are predictable. Never upload secrets, tokens, or customer PII —
-  crop/redact first.
-- **A held file is not a failure.** If the managed comment shows
-  `🔒 N files are held for review`, uploads.sh thinks a shot shows a secret
-  or personal data, and that file is out of the comment and its URL until
-  approved. Run `uploads approve --pr <n>` to see which file and why. Look
-  at the file: if it shows a real credential, tell the user to rotate it,
-  then redact and re-upload. Otherwise run `uploads approve --pr <n> --all`.
-  Do not approve on the user's behalf without checking.
-- **Private repos get an unguessable URL automatically.** When the uploads
-  GitHub App can see a target repo is private, attachments key under
-  `gh/private/<id>/…` instead — no flag needed. A staged file's key is
-  `gh/private/<id>/branch/<filename>`: the id belongs to one branch, so the
-  branch name is not in the key. `uploads staged --branch` lists that id
-  only. A file already on a pull request is left out. The id is durable, not
-  access-controlled: anyone who gets the URL can read it until you rotate it
-  (`uploads github rotate-prefix`). See **docs/private-attachments.md** for
-  the full model.
+- **Check held files individually.** Use MCP `list_held` or
+  `uploads approve --pr <n>` to see why Uploads withheld a file from the
+  managed comment. On hosted storage, a held image URL shows a review card.
+  If a credential is real, tell the user to rotate it and replace the image
+  with a redacted copy. Only approve confirmed false positives with permission.
+- **A private prefix covers multiple files.** A staged key looks like
+  `gh/private/<id>/branch/<filename>`. The ID belongs to the branch.
+  Anyone who sees one link knows that prefix. Use
+  `uploads github rotate-prefix` to change it. See `docs/private-attachments.md`.
 
 ## Secrets on the page?
 

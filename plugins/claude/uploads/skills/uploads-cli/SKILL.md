@@ -1,21 +1,10 @@
 ---
 name: uploads-cli
 description: >-
-  Reference for the uploads CLI and its stdio/hosted MCP tools — exact flags,
-  keys, and contracts for put and attach, screenshot capture, stable PR/issue
-  keys, the managed attachments comment, metadata and search, galleries,
-  change feeds (repo-wide or one PR/issue), config defaults, issue artifacts,
-  login/doctor,
-  and output formats. Use when driving the
-  `uploads` CLI or its MCP tools (including the hosted MCP at
-  agents.uploads.sh for agents without local filesystem/git access), when you
-  need a public URL for a local file ("upload this", "host this image", "give
-  me a public URL for this file"), when the CLI itself prints a hint or nudge
-  you need to act on (a `hint` field in `--format json`, or the stderr note
-  suggesting `--pr`/`attach --branch`), or when you need exact flags, key
-  layouts, or setup and auth details. For the when-and-how of getting a
-  screenshot or recording into a GitHub PR or issue, start with the
-  github-screenshots skill — it defers here for CLI detail.
+  Reference for the uploads CLI, local MCP, and hosted MCP at agents.uploads.sh.
+  Use for Uploads commands, tool arguments, authentication, workspace settings,
+  key layouts, metadata, search, galleries, change feeds, and troubleshooting.
+  For sharing visuals on a GitHub PR or issue, see github-screenshots.
 ---
 
 # Uploading files to uploads.sh and embedding in GitHub
@@ -34,6 +23,12 @@ This skill covers both transports: the **`uploads` CLI** (local files, git,
 localhost) and the hosted MCP at `https://agents.uploads.sh/mcp` (bytes you
 already have, or a public HTTPS URL to fetch, no checkout). Both PUT to the
 uploads.sh API and return a stable public URL plus ready-to-paste markdown.
+
+Anyone with the link can read the file without signing in. Inspect screenshots
+and redact sensitive content before sharing. When enabled, Uploads checks for
+likely secrets and sensitive personal data after upload. A file can be public
+before a hold takes effect. See the github-screenshots skill for capture and
+approval guidance.
 For PRs and issues the managed attachments comment is available on both.
 The CLI can fall back to local `gh`. Hosted MCP is bot-only.
 
@@ -901,20 +896,14 @@ uploads put ./after.png --pr 123 --alt "Dashboard after"
 from `--repo` or the git remote. `--pr`/`--issue` can't be combined with `--key`,
 `--ref`, or `--prefix` (the key layout is fixed), and are mutually exclusive.
 
-These keys are deliberately predictable: they include the owner, repository, PR or
-issue number, and filename. uploads.sh does not check GitHub visibility, so a private
-or internal repository does **not** make the uploaded file private. Before using this
-mode, confirm the media is safe for a public, guessable URL; otherwise redact it or do
-not upload it.
+The example shows the predictable path for a public repo. When the GitHub App
+resolves a private repo prefix, Uploads uses `gh/private/<id>/…`. The random
+128-bit ID belongs to a branch for PRs or to the repo for issues. If the lookup
+fails, Uploads falls back to the predictable path. GitHub permissions never
+restrict reads of the public URL.
 
-If the uploads GitHub App can see that the target repo is private, this key layout
-changes automatically: the key becomes `gh/private/<id>/...`, where `<id>` is a random
-id minted per branch (or per repo, for issues), instead of the derivable
-`gh/<owner>/<repo>/...`. No flag needed — public repos, and repos the App can't see,
-keep the derivable layout. The URL is still unauthenticated and durable, not
-access-controlled — anyone who obtains it can read it until you rotate the id with
-`uploads github rotate-prefix --branch <branch>` (or `--repo-level` for issues/ingested
-assets). See `docs/private-attachments.md` for the full threat model.
+Rotate the ID with `uploads github rotate-prefix --branch <branch>` or
+`--repo-level` for issues and ingested assets. See `docs/private-attachments.md`.
 
 Then reference the **embed** URL in the PR/issue markdown you write with `gh`
 (CLI `--format markdown` / MCP `markdown` already do this). The description
@@ -1140,11 +1129,8 @@ uploads --api-url http://localhost:8787 doctor
 
 ## Notes and cautions
 
-- **Uploads are public and effectively permanent** until deleted. GitHub repository
-  visibility is not an access control: private/internal PR and issue attachments remain
-  public, and `gh/<owner>/<repo>/pull|issues/<num>/<filename>` keys are predictable.
-  Never upload secrets, tokens, internal dashboards with sensitive data, or customer
-  PII visible in a shot — crop/redact first.
+- **Check what you share.** Public links can outlive the PR. Redact secrets,
+  customer data, and sensitive UI before uploading. Check filenames and metadata too.
 - **Edge cache / dual host:** stable `url` responses carry `Cache-Control: max-age=60`.
   For GitHub, use `embedUrl` (no-cache host) so overwrites propagate through Camo.
   Prefer CLI/MCP `markdown` rather than hand-building storage URLs into PR bodies.
@@ -1211,9 +1197,9 @@ uploads --api-url http://localhost:8787 doctor
   will fail the fetch. `uploads install` sets up this skill + hosted MCP
   (Claude Code, Codex, and Grok; each missing CLI is skipped) +
   Grok/Cursor hooks (short progress; `--verbose` / `--dry-run` available).
-  Claude and Codex ship the same pre-PR reminder via their plugins
+  The repository plugins for Claude and Codex include a pre-PR reminder
   (`uploads hook pre-pr-screenshot`). The hook is a silent no-op when the
-  CLI is not on `PATH`.
+  CLI is not on `PATH`. The OpenAI directory package omits local hooks.
 
   **Hosted MCP `put` comment parity.** The hosted `put` tool
   accepts `pr`/`issue` (mutually exclusive, mirroring the CLI's `--pr`/

@@ -261,6 +261,28 @@ describe("uploads install", () => {
     expect(calls.filter((c) => c[1] === "mcp" && c[2] === "list")).toHaveLength(MCP_CLIENTS.length);
   });
 
+  it("leaves existing Codex hooks untouched on install --yes, including post-upgrade refresh", async () => {
+    const dir = path.join(emptyHome, ".codex");
+    fs.mkdirSync(dir);
+    fs.mkdirSync(path.join(emptyHome, ".cursor"));
+    const hooks = path.join(dir, "hooks.json");
+    const existing = JSON.stringify({
+      hooks: { SessionStart: [{ hooks: [{ type: "command", command: "other" }] }] },
+    });
+    fs.writeFileSync(hooks, existing);
+    const { run, calls } = fakeRunner();
+    expect(await install(["--yes"], { globals: GLOBALS, runner: run })).toBe(0);
+    expect(calls).toContainEqual([
+      "codex",
+      "mcp",
+      "add",
+      "uploads",
+      "--url",
+      "https://agents.uploads.sh/mcp",
+    ]);
+    expect(fs.readFileSync(hooks, "utf8")).toBe(existing);
+  });
+
   it("install hooks writes manifests when harness dirs exist", async () => {
     fs.mkdirSync(path.join(emptyHome, ".grok"));
     const { run, calls } = fakeRunner();

@@ -81,6 +81,7 @@ describe("uploads update", () => {
   });
 
   it("skips the upgrade when already current, reports the version, and refreshes in process", async () => {
+    fs.mkdirSync(path.join(home, ".codex"));
     const { out } = captureStreams();
     const { run, calls } = fakeRunner();
     const code = await runUpdate([], {
@@ -91,6 +92,7 @@ describe("uploads update", () => {
     });
     expect(code).toBe(0);
     expect(out.join("")).toMatch(/CLI already at 0\.10\.0/);
+    expect(fs.existsSync(path.join(home, ".codex", "hooks.json"))).toBe(false);
     // Skill preflight may call `npm --version`; only the package upgrade is forbidden.
     expect(calls.some((c) => c[0] === "npm" && c.includes("install"))).toBe(false);
     expect(calls.some((c) => c[0] === "npx" && c.includes("skills"))).toBe(true);

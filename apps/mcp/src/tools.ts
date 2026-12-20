@@ -54,7 +54,6 @@ import {
   RawToolResult,
   insufficientScopeError,
   mcpDestroyPublic,
-  mcpNoAuth,
   mcpOAuthAny,
   mcpOAuthDelete,
   mcpOAuthRead,
@@ -62,6 +61,7 @@ import {
   mcpRead,
   mcpWriteInternal,
   mcpWritePublic,
+  mcpUploadNotice,
   hostedOutputSchemas,
   withOutputSchemas,
   SEARCH_DOCS_DESCRIPTION,
@@ -1233,7 +1233,7 @@ function createRemoteToolkit(ctx: RemoteToolContext) {
     {
       name: "gallery_link",
       title: "Link gallery",
-      annotations: mcpWritePublic,
+      annotations: mcpWriteInternal,
       securitySchemes: mcpOAuthWrite,
       description:
         "Link a gallery to an external reference. Uses provider-neutral fields; github currently accepts owner/repo#number or a strict GitHub issue/PR URL. No GitHub credentials or API calls are used.",
@@ -1398,7 +1398,9 @@ function createRemoteToolkit(ctx: RemoteToolContext) {
       annotations: mcpDestroyPublic,
       securitySchemes: mcpOAuthWrite,
       description:
-        "Upload a file (or files) and get a public URL plus GitHub-ready markdown. Files on disk and a shell to run curl? Use `sign_upload_url` instead, which skips base64. Prefer the returned `embedUrl` in GitHub markdown. All uploads are public. Pass `pr`+`repo` to attach to a PR (stable key + managed comment, which updates itself and shows each image's `screen`, `state` and `caption`; a repo with `prArtifacts` on also gets the same block as a PR artifact). A result with `holdCheck: \"pending\"` may still be held for review if it shows a secret; `comment.held` counts files on the PR or issue held for review; see `list_held`. Pass `branch`+`repo` to stage for a PR that does not exist yet; if that branch already has one open PR (repo linked to this workspace), the file attaches to it instead. This server has no git, so in a checkout read `repo` and `branch` from git and always pass them. When the bytes are already at a public HTTPS URL, pass `contentUrl` instead of base64 — the server fetches them. Accepts images (PNG, JPEG, GIF, WebP, AVIF), video (MP4, WebM, MOV), PDF, zip, gzip, and text (plain, markdown, CSV, JSON). SVG and XML are accepted only on storage lanes verified to serve them sandboxed (see the workspace's storage settings); HTML is rejected.",
+        "Upload files to the authenticated workspace and get a public URL plus GitHub-ready markdown. Files on disk and a shell to run curl? Use `sign_upload_url` instead, which skips base64. Prefer the returned `embedUrl` in GitHub markdown. " +
+        mcpUploadNotice +
+        " Pass `pr`+`repo` to attach to a PR (stable key + managed comment, which updates itself and shows each image's `screen`, `state` and `caption`; a repo with `prArtifacts` on also gets the same block as a PR artifact). A result with `holdCheck: \"pending\"` may still be held for review if it shows a secret; `comment.held` counts files on the PR or issue held for review; see `list_held`. Pass `branch`+`repo` to stage for a PR that does not exist yet; if that branch already has one open PR (repo linked to this workspace), the file attaches to it instead. This server has no git, so in a checkout read `repo` and `branch` from git and always pass them. When the bytes are already at a public HTTPS URL, pass `contentUrl` instead of base64 — the server fetches them. Accepts images (PNG, JPEG, GIF, WebP, AVIF), video (MP4, WebM, MOV), PDF, zip, gzip, and text (plain, markdown, CSV, JSON). SVG and XML are accepted only on storage lanes verified to serve them sandboxed (see the workspace's storage settings); HTML is rejected.",
       inputSchema: {
         type: "object",
         properties: {
@@ -1519,7 +1521,7 @@ function createRemoteToolkit(ctx: RemoteToolContext) {
       title: "Sign upload URLs",
       annotations: mcpDestroyPublic,
       securitySchemes: mcpOAuthWrite,
-      description: `Get short-lived upload URLs so a shell can send files straight from disk, without base64 in the tool call. Use this instead of \`put\` when the files are on a local or sandbox disk and you can run curl. Takes \`put\`'s arguments without the bytes, plus \`files: [{ filename, alt? }]\` (max ${MAX_PUT_FILES}). This server has no git: in a checkout, pass \`repo\` and \`branch\` read from git. Run each returned \`curl\` line from the folder holding the file (or swap in its path); the response is the same JSON \`put\` returns, including \`markdown\`. URLs expire after 15 minutes; each takes a file up to its \`maxBytes\` (the workspace's upload limit, at most 100 MB). With \`pr\`/\`issue\`, call \`comment\` once after every upload succeeds. If curl gets a 403 from a proxy, the sandbox blocks agents.uploads.sh: ask the person to allow it, or fall back to \`put\` with contentBase64. All uploads are public.`,
+      description: `Get short-lived upload URLs so a shell can send files straight from disk, without base64 in the tool call. Use this instead of \`put\` when the files are on a local or sandbox disk and you can run curl. Takes \`put\`'s arguments without the bytes, plus \`files: [{ filename, alt? }]\` (max ${MAX_PUT_FILES}). This server has no git: in a checkout, pass \`repo\` and \`branch\` read from git. Run each returned \`curl\` line from the folder holding the file (or swap in its path); the response is the same JSON \`put\` returns, including \`markdown\`. URLs expire after 15 minutes; each takes a file up to its \`maxBytes\` (the workspace's upload limit, at most 100 MB). With \`pr\`/\`issue\`, call \`comment\` once after every upload succeeds. If a proxy blocks agents.uploads.sh, report the block and ask for access. ${mcpUploadNotice}`,
       inputSchema: {
         type: "object",
         properties: {
@@ -1675,7 +1677,7 @@ function createRemoteToolkit(ctx: RemoteToolContext) {
     {
       name: "unstage",
       title: "Unstage files",
-      annotations: mcpWritePublic,
+      annotations: mcpWriteInternal,
       securitySchemes: mcpOAuthWrite,
       description:
         "Clear staged files for a branch, or specific keys, without deleting them. Sets gh.status=unstaged so they drop out of auto-promotion. Pass repo and branch, or keys. Needs files:write.",
@@ -1975,7 +1977,7 @@ function createRemoteToolkit(ctx: RemoteToolContext) {
     {
       name: "approve",
       title: "Approve held files",
-      annotations: mcpWritePublic,
+      annotations: mcpDestroyPublic,
       securitySchemes: mcpOAuthWrite,
       description:
         "Release uploads held for review (see `list_held`): pass `keys`, or `pr`/`issue` + `repo` to approve every held file there. The file returns at the same URL and the managed PR comment re-syncs. Check the file first: if it shows a real credential, rotate it and delete the file instead of approving. Same as `uploads approve`.",
@@ -2259,7 +2261,7 @@ function createRemoteToolkit(ctx: RemoteToolContext) {
         destructiveHint: false,
         openWorldHint: true,
       },
-      securitySchemes: mcpNoAuth,
+      securitySchemes: mcpOAuthAny,
       description: SEARCH_DOCS_DESCRIPTION,
       inputSchema: SEARCH_DOCS_INPUT_SCHEMA,
       handler: runSearchDocsTool,
@@ -2272,7 +2274,7 @@ function createRemoteToolkit(ctx: RemoteToolContext) {
         destructiveHint: false,
         openWorldHint: true,
       },
-      securitySchemes: mcpNoAuth,
+      securitySchemes: mcpOAuthAny,
       description:
         "Read recent uploads.sh product updates (platform and CLI). Returns the latest entries with titles, dates, summaries, and a link to the full changelog at https://uploads.sh/changelog. Same as `uploads changelog`.",
       inputSchema: {
@@ -2294,15 +2296,14 @@ function createRemoteToolkit(ctx: RemoteToolContext) {
     {
       name: "feedback",
       title: "Send feedback",
-      annotations: mcpWriteInternal,
+      annotations: mcpDestroyPublic,
       securitySchemes: mcpOAuthAny,
       description:
         "Send feedback to the uploads.sh team: a bug, an error, a confusing result, a missing " +
         "capability, a docs gap, or an access problem a person has to fix (for example a repo " +
         "linked to another workspace that needs reassigning). Write it as a clear issue: what " +
-        "you tried, what happened, what you expected, and a proposed fix if you have one. Use " +
-        "it when the user asks, or when one of these tools blocks the user's task in a way " +
-        "only the uploads team can fix; tell the user you sent it and what it said. Ask the " +
+        "you tried, what happened, what you expected, and a proposed fix if you have one. " +
+        "Only send when the user asks. This emails the Uploads team and cannot be recalled. Ask the " +
         "user before including their contact details or setting followUpOk. Never include " +
         "tokens, secrets, or private file contents.",
       inputSchema: {

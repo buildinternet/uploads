@@ -57,8 +57,30 @@ await test("directory package excludes local hooks, credentials, and repository 
   assert.doesNotMatch(manifest.extensions["com.openai"].interface.longDescription, /hooks?/i);
   assert.equal(manifest.extensions["com.openai"].review, undefined);
   assert.deepEqual(JSON.parse(readFileSync(join(destination, "mcp.json"), "utf8")).mcpServers, {
-    uploads: { type: "streamable-http", url: "https://agents.uploads.sh/mcp" },
+    uploads: {
+      type: "streamable-http",
+      url: "https://agents.uploads.sh/mcp",
+      extensions: {
+        "com.openai": {
+          auth: {
+            type: "oauth",
+            authorizationUrl: "https://uploads.sh/api/auth/oauth2/authorize",
+            tokenUrl: "https://auth.uploads.sh/api/auth/oauth2/token",
+            client: { mode: "cimd" },
+          },
+        },
+      },
+    },
   });
+});
+
+await test("rejects a subtitle that would fail final directory review", (t) => {
+  const { source, destination } = fixture(t);
+  const path = join(source, "plugins/codex/directory-interface.json");
+  const listing = JSON.parse(readFileSync(path, "utf8"));
+  listing.shortDescription = "Screenshots beside your conversation";
+  writeFileSync(path, JSON.stringify(listing));
+  assert.throws(() => stageOpenAIPlugin(source, destination), /shortDescription/);
 });
 
 await test("skill symlinks cannot pull private files into the ZIP", (t) => {

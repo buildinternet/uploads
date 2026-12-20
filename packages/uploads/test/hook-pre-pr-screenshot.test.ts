@@ -12,6 +12,7 @@ import {
   looksLikeGhPrCreate,
   runPrePrScreenshot,
   shellCommandFromHookInput,
+  stagedFilters,
 } from "../src/commands/hook.js";
 
 function repoOnBranch(branch: string): string {
@@ -118,6 +119,11 @@ describe("helpers", () => {
       "rg gh pr create src",
       "git commit -m 'run gh pr create next'",
       "gh pr create-ish",
+      "gh pr create --help",
+      "gh pr create --dry-run",
+      "gh pr create --attach shot.png",
+      "gh pr create --head other",
+      "gh pr create -R owner/repo",
     ]) {
       expect(looksLikeGhPrCreate(c), c).toBe(false);
     }
@@ -164,35 +170,43 @@ describe("runPrePrScreenshot", () => {
     expect(out).toBeNull();
   });
 
-  it("suggests unstage for a stale set or a different branch (issue #1124)", async () => {
-    const stale = await runPrePrScreenshot({
-      stdin: JSON.stringify({ tool_input: { command: "gh pr create" } }),
-      git,
-      inspectStaged: async () => ({ count: 2, allStale: true, foreignBranches: [] }),
-      binding: async () => null,
-      isFork: () => false,
+  it("filters by repo and branch before pagination", () => {
+    expect(stagedFilters("Acme/App", "feat/UI")).toEqual({
+      "gh.status": "staged",
+      "gh.repo": "acme/app",
+      "gh.branch": "feat/ui",
     });
-    expect(JSON.parse(stale!).hookSpecificOutput.additionalContext).toMatch(
-      /uploads unstage --branch feat\/ui/,
-    );
-    expect(JSON.parse(stale!).hookSpecificOutput.additionalContext).not.toMatch(/attach --promote/);
-
-    const foreign = await runPrePrScreenshot({
-      stdin: JSON.stringify({ tool_input: { command: "gh pr create" } }),
-      git,
-      inspectStaged: async () => ({
-        count: 0,
-        allStale: false,
-        foreignBranches: ["refactor/old"],
-      }),
-      isFork: () => false,
-    });
-    expect(JSON.parse(foreign!).hookSpecificOutput.additionalContext).toMatch(
-      /uploads unstage --branch refactor\/old/,
-    );
   });
 
-  it("suggests promoting when screenshots are already staged (issue #700)", async () => {
+  it("flags stale files without suggesting deletion or promotion", async () => {
+    const out = await runPrePrScreenshot({
+      stdin: JSON.stringify({ tool_input: { command: "gh pr create" } }),
+      git,
+      inspectStaged: async () => ({ count: 2, allStale: true }),
+    });
+    expect(out).toMatch(/30 days old/);
+    expect(out).not.toMatch(/unstage|promote/);
+  });
+
+  it("skips an inline screenshot or test-only diff", async () => {
+    for (const [command, path] of [
+      ["gh pr create --body '![preview](https://example.com/a.png)'", "a.tsx"],
+      ["gh pr create --body 'https://embed.uploads.sh/w/preview.webp'", "a.tsx"],
+      ["gh pr create --fill", "Page.test.tsx"],
+    ]) {
+      expect(
+        await runPrePrScreenshot({
+          stdin: JSON.stringify({ tool_input: { command } }),
+          git,
+          countStaged: async () => 0,
+          testFiles: path,
+          isFork: () => false,
+        }),
+      ).toBeNull();
+    }
+  });
+
+  it("keeps manual promotion conditional and brief", async () => {
     const out = await runPrePrScreenshot({
       stdin: JSON.stringify({ tool_input: { command: "gh pr create" } }),
       git,
@@ -200,26 +214,9 @@ describe("runPrePrScreenshot", () => {
       binding: async () => null,
       isFork: () => false,
     });
-    expect(out).toBeTruthy();
-    const parsed = JSON.parse(out!);
-    expect(parsed.hookSpecificOutput.additionalContext).toMatch(/2 files staged/);
-    expect(parsed.hookSpecificOutput.additionalContext).toMatch(/feat\/ui/);
-    expect(parsed.hookSpecificOutput.additionalContext).toMatch(
-      /uploads attach --promote --pr <num>/,
-    );
-  });
-
-  it("singularizes the promote suggestion for exactly one staged file", async () => {
-    const out = await runPrePrScreenshot({
-      stdin: JSON.stringify({ tool_input: { command: "gh pr create" } }),
-      git,
-      countStaged: async () => 1,
-      binding: async () => null,
-      isFork: () => false,
-    });
-    const parsed = JSON.parse(out!);
-    expect(parsed.hookSpecificOutput.additionalContext).toMatch(/1 file staged/);
-    expect(parsed.hookSpecificOutput.additionalContext).toMatch(/isn't attached/);
+    const msg = JSON.parse(out!).hookSpecificOutput.additionalContext;
+    expect(msg).toMatch(/^If .*uploads attach --promote/);
+    expect(msg.length).toBeLessThan(120);
   });
 
   it("appends the fork note to the promote suggestion", async () => {
@@ -230,8 +227,7 @@ describe("runPrePrScreenshot", () => {
       binding: async () => null,
       isFork: () => true,
     });
-    expect(out).toMatch(/fork branch/);
-    expect(out).toMatch(/#317/);
+    expect(out).toMatch(/fork/i);
   });
 
   it("promote suggestion fires even when the diff has no UI files", async () => {
@@ -246,7 +242,7 @@ describe("runPrePrScreenshot", () => {
     expect(out).toMatch(/uploads attach --promote/);
   });
 
-  it("says files attach automatically when the repo binding is self", async () => {
+  it("stays silent when the repo binding is self", async () => {
     const out = await runPrePrScreenshot({
       stdin: JSON.stringify({ tool_input: { command: "gh pr create" } }),
       git,
@@ -258,10 +254,7 @@ describe("runPrePrScreenshot", () => {
         message: "these auto-attach when this branch's PR opens",
       }),
     });
-    const msg = JSON.parse(out!).hookSpecificOutput.additionalContext;
-    expect(msg).toMatch(/1 file staged for branch 'feat\/ui'/);
-    expect(msg).toMatch(/auto-attach when this branch's PR opens/);
-    expect(msg).not.toMatch(/attach --promote/);
+    expect(out).toBeNull();
   });
 
   it("says files won't attach from here when the repo binding is other", async () => {
@@ -278,7 +271,7 @@ describe("runPrePrScreenshot", () => {
       }),
     });
     const msg = JSON.parse(out!).hookSpecificOutput.additionalContext;
-    expect(msg).toMatch(/won't auto-attach from here/);
+    expect(msg).toMatch(/different workspace/);
     expect(msg).not.toMatch(/attach --promote/);
   });
 
@@ -339,8 +332,7 @@ describe("runPrePrScreenshot", () => {
       countStaged: async () => 0,
       isFork: () => true,
     });
-    expect(out).toMatch(/fork branch/);
-    expect(out).toMatch(/#317/);
+    expect(out).toMatch(/fork/i);
   });
 
   it("respects UPLOADS_HOOK_DISABLE", async () => {
