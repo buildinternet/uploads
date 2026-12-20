@@ -97,7 +97,7 @@ export const mcpWritePublic: McpToolAnnotations = {
   openWorldHint: true,
 };
 
-/** Deletes or overwrites a public object or a public GitHub comment. */
+/** Can delete, overwrite, release held content, or send an irreversible message. */
 export const mcpDestroyPublic: McpToolAnnotations = {
   readOnlyHint: false,
   destructiveHint: true,

@@ -544,6 +544,21 @@ describe("tools/list", () => {
       destructiveHint: false,
       openWorldHint: false,
     });
+    // Match the hosted tool hints, where the local report tool is called feedback.
+    for (const name of ["approve", "report"]) {
+      expect(byName[name].annotations, name).toMatchObject({
+        readOnlyHint: false,
+        destructiveHint: true,
+        openWorldHint: true,
+      });
+    }
+    for (const name of ["gallery_link", "unstage"]) {
+      expect(byName[name].annotations, name).toMatchObject({
+        readOnlyHint: false,
+        destructiveHint: false,
+        openWorldHint: false,
+      });
+    }
     expect(byName.delete._meta.securitySchemes).toEqual([
       { type: "oauth2", scopes: ["files:delete"] },
     ]);

@@ -396,7 +396,7 @@ export function createUploadsMcpTools(opts: {
     {
       name: "gallery_link",
       title: "Link gallery",
-      annotations: mcpWritePublic,
+      annotations: mcpWriteInternal,
       securitySchemes: mcpOAuthWrite,
       description:
         "Link a gallery to an external reference. References use provider-neutral fields; github currently accepts owner/repo#number or a strict GitHub issue/PR URL. No GitHub credentials or API calls are used.",
@@ -1653,7 +1653,7 @@ export function createUploadsMcpTools(opts: {
     {
       name: "unstage",
       title: "Unstage files",
-      annotations: mcpWritePublic,
+      annotations: mcpWriteInternal,
       securitySchemes: mcpOAuthWrite,
       description:
         "Clear staged files for a branch, or specific keys, without deleting them. Sets gh.status=unstaged so they drop out of uploads staged and auto-promotion. Pass branch (repo inferred) or keys, not both. Needs files:write.",
@@ -1787,7 +1787,7 @@ export function createUploadsMcpTools(opts: {
     {
       name: "approve",
       title: "Approve held files",
-      annotations: mcpWritePublic,
+      annotations: mcpDestroyPublic,
       securitySchemes: mcpOAuthWrite,
       description:
         "Release uploads held for review (see `list_held`): pass `keys`, or `pr`/`issue` to approve every held file there. The file returns at the same URL and the managed PR comment re-syncs. Check the file first: if it shows a real credential, rotate it and delete the file instead of approving. Same as `uploads approve`.",
@@ -2106,10 +2106,10 @@ export function createUploadsMcpTools(opts: {
     {
       name: "report",
       title: "Send diagnostic report",
-      annotations: mcpWriteInternal,
+      annotations: mcpDestroyPublic,
       securitySchemes: mcpOAuthWrite,
       description:
-        "Send an explicit diagnostic report to the uploads team (message + optional text log). " +
+        "Email the Uploads team a diagnostic report (message + optional text log). The email cannot be recalled. " +
         "Only call this when the user asked to submit feedback, a bug report, or error logs — " +
         "never automatically. Do not include tokens, secrets, or private file contents. " +
         "When signed in, the report names the workspace and account; set anonymous to leave them out. " +
