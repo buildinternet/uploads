@@ -1,5 +1,14 @@
 # @uploads/plugin
 
+## 0.6.1
+
+### Patch Changes
+
+- 5f90e37: Declare OAuth connection details in the OpenAI directory package and clarify how screenshot links work in the listing.
+- a81cd51: Skills now describe GitHub pull request artifacts, so existing plugin installs pick up the new guidance.
+- 5f90e37: Keep the pre-PR reminder quiet when screenshots will attach automatically. Check only the current branch, shorten manual reminders, and remove the Codex status message on unrelated commands.
+- 5f90e37: Clarify who can read screenshot links, when private GitHub attachments get random URL prefixes, and when Uploads checks for sensitive content. The screenshot skill now explains what context to include for Codex Auto-review.
+
 ## 0.6.0
 
 ### Minor Changes

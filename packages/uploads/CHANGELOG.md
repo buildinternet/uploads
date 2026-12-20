@@ -1,5 +1,14 @@
 # @buildinternet/uploads
 
+## 0.65.1
+
+### Patch Changes
+
+- 1d3fb67: Align local MCP safety hints with the hosted server. Clients can distinguish workspace-only gallery links and unstaging from releasing held files and sending diagnostic reports by email.
+- a81cd51: The `uploads-cli` and `github-screenshots` skills, `uploads mcp` tool descriptions and CLI docs now cover pull request artifacts: the GitHub App can mirror the managed comment into a PR artifact (`prArtifacts` in `.uploads.yml`), and images in PR Markdown artifacts are imported.
+- 5f90e37: Keep the pre-PR reminder quiet when screenshots will attach automatically. Check only the current branch, shorten manual reminders, and remove the Codex status message on unrelated commands.
+- 5f90e37: Clarify who can read screenshot links, when private GitHub attachments get random URL prefixes, and when Uploads checks for sensitive content. The screenshot skill now explains what context to include for Codex Auto-review.
+
 ## 0.65.0
 
 ### Minor Changes
