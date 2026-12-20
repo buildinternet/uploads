@@ -907,6 +907,32 @@ describe("mcp worker", () => {
    * drift from what tools/list actually serves. A schema or description change
    * fails here; run `pnpm --filter @uploads/mcp test -u` and commit the JSON.
    */
+  it("describes the hosted auth boundary and the effects of review-sensitive tools", async () => {
+    const { env } = await makeEnv();
+    const response = await rpc(env, { jsonrpc: "2.0", id: 1, method: "tools/list" });
+    const body = (await response.json()) as { result: { tools: ListedTool[] } };
+    const tools = new Map(body.result.tools.map((tool) => [tool.name, tool]));
+    for (const tool of tools.values()) {
+      expect(tool._meta?.securitySchemes, tool.name).toContainEqual(
+        expect.objectContaining({ type: "oauth2" }),
+      );
+    }
+    for (const name of ["put", "sign_upload_url", "approve", "feedback"]) {
+      expect(tools.get(name)?.annotations, name).toMatchObject({
+        readOnlyHint: false,
+        destructiveHint: true,
+        openWorldHint: true,
+      });
+    }
+    for (const name of ["gallery_link", "unstage"]) {
+      expect(tools.get(name)?.annotations, name).toMatchObject({
+        readOnlyHint: false,
+        destructiveHint: false,
+        openWorldHint: false,
+      });
+    }
+  });
+
   it("keeps the docs tool catalog in sync with tools/list", async () => {
     const { env } = await makeEnv();
     const response = await rpc(env, { jsonrpc: "2.0", id: 2, method: "tools/list" });

@@ -22,8 +22,32 @@ identical inputs produce identical archives. CI runs the same check.
 
 The exported root `plugin.json` places OpenAI listing and review fields under
 `extensions.com.openai`. `mcp.json` declares the production HTTPS endpoint;
-OAuth credentials are configured through the portal. The ZIP has no hooks or
+its OpenAI extension declares OAuth with Client ID Metadata Documents (CIMD).
+The issuer advertises CIMD. The authorization page uses uploads.sh and the token
+endpoint uses auth.uploads.sh. Compare these URLs with
+[production discovery](https://uploads.sh/.well-known/oauth-authorization-server/api/auth)
+before each submission. Keep secrets out of the package. The ZIP has no hooks or
 `.app.json`. No plugin version is hand-edited: release it through changesets.
+
+## Check the listing and data disclosures
+
+The [final submission limits](https://developers.openai.com/plugins/deploy/submission-errors)
+apply even if the dashboard accepts the ZIP. Keep the listing name and subtitle
+to 30 characters each. Verify the publisher, four HTTPS links, icon, and starter
+prompts. Test the exported ZIP separately from the repository plugin.
+
+Compare the [privacy notice](https://uploads.sh/privacy) with production before
+submission. Check the CLI usage event and opt-out in
+[`telemetry.ts`](../../packages/uploads/src/telemetry.ts), the MCP client identity
+and tool activity, and optional file classification through OpenRouter in
+[`classifier.ts`](../../apps/api/src/classifier.ts). Verify recipients, retention,
+and user controls with the operator. Include GitHub comment publication, file
+metadata, and the email that the feedback tool sends.
+
+Review the [tool annotations](tool-review.md) against the deployed scan. The
+[plugin guidelines](https://developers.openai.com/plugins/plugin-guidelines)
+say annotation explanations are optional. The submission error reference still
+lists `justification_required`. Keep the explanations available for the dashboard.
 
 ## Prepare review fixtures
 
@@ -57,6 +81,9 @@ link the Uploads GitHub App so the reviewer can post a managed attachments
 comment. Use a separate staging branch with no open PR, because uploads to a
 branch with an open PR can attach automatically. Public PNG fixtures must
 contain no real credentials or personal data.
+
+Record results separately for Codex and ChatGPT. Confirm that the reviewer can
+use the tools without installing a local CLI or trusting a hook.
 
 Run the canonical [five positive and three negative cases](review-cases.json)
 through OpenAI with that account. Include a real ChatGPT file attachment and

@@ -8,7 +8,7 @@ import LegalLayout from "../layouts/LegalLayout.astro";
   path="/privacy"
 >
   <h1>Privacy Policy</h1>
-  <p class="effective">Effective July 24, 2026</p>
+  <p class="effective">Effective December 20, 2026</p>
 
   <p>
     This page explains what data uploads.sh collects when you use the website, the API, the <a
@@ -22,11 +22,8 @@ import LegalLayout from "../layouts/LegalLayout.astro";
 
   <h3>Website</h3>
   <p>
-    The site does not run analytics scripts, does not use advertising trackers, and loads no
-    third-party scripts. Fonts are served from our own domain. The site sets one cookie: your
-    session cookie, once you sign in. That cookie is shared across the uploads.sh subdomains, so a
-    single sign-in covers the website, the API, and the auth service. It is strictly necessary to
-    keep you signed in, we do not use it to track you, and signing out clears it.
+    We use cookies to keep you signed in, remember session information, and complete sign-in
+    requests. The session cookie stays on the website host. We do not use advertising trackers.
   </p>
   <p>
     The invitation page reads its one-time code from the URL fragment, which your browser never
@@ -35,7 +32,7 @@ import LegalLayout from "../layouts/LegalLayout.astro";
 
   <h3>Accounts</h3>
   <p>
-    You sign in with a magic link sent to your email address, or with GitHub. We store your email
+    You can sign in with an email link, GitHub, or a password if you set one. We store your email
     address, your display name, and your avatar URL. Connecting GitHub also stores your GitHub
     account identity, which is what lets the service attribute uploads and post pull-request
     comments on your behalf. We never use your email address for marketing.
@@ -85,9 +82,44 @@ import LegalLayout from "../layouts/LegalLayout.astro";
 
   <h3>Uploaded files</h3>
   <p>
-    Files you upload are the product, not telemetry: they are stored with our storage provider
-    (Cloudflare R2, or a bucket you bring yourself) and served from public URLs. We store each
-    file's content, key, size, and content type. Anyone with a file's link can fetch it.
+    We store the file, its key, size, type, and metadata in your workspace. Metadata can include the
+    page URL, caption, repository, branch, and pull request number. Some metadata appears on public
+    file pages and in GitHub comments.
+  </p>
+  <p>
+    <strong>Anyone with a public file link can read it without signing in.</strong>
+    This includes files staged before a pull request opens. GitHub repository permissions do not restrict
+    access to the file. We use a random URL prefix when we can resolve a private repository. Otherwise,
+    the path can be predictable. Redact sensitive content before uploading.
+  </p>
+
+  <h3>Image classification and safety checks</h3>
+  <p>
+    When classification is enabled for a workspace, we can send eligible images to OpenRouter and
+    the model provider it routes the request to. We send the original image or a resized copy, its
+    filename, file type, size, and available dimensions. We store labels about the image and safety
+    flags with the file. We use them to organize uploads and identify possible credentials,
+    sensitive personal information, and other sensitive content.
+  </p>
+  <p>
+    Checks run after upload and can miss sensitive information. A file can be public before a hold
+    takes effect. A hold keeps the file out of managed comments, feeds, and galleries. On our hosted
+    storage, the public image link shows a review card while the hold is active. Workspace members
+    can review the file. Our read controls do not cover your own storage provider.
+  </p>
+
+  <h3>Connected services</h3>
+  <p>
+    When you authorize an app, it can act within the permissions you grant. If you grant identity or
+    email access, we can share your account identifier, email address, and verification status with
+    that app. Your MCP client receives the results of tools it calls, which can include files,
+    links, and workspace information.
+  </p>
+  <p>
+    If you connect GitHub, we can receive repository events, import media from issues and pull
+    requests, and publish links and captions in comments or artifacts. If you install our Slack app,
+    we store workspace and installer identifiers, granted permissions, and an encrypted bot token.
+    We process shared links and messages sent to the app to display previews and respond.
   </p>
 
   <h3>Request logs</h3>
@@ -100,15 +132,39 @@ import LegalLayout from "../layouts/LegalLayout.astro";
 
   <h3>CLI and MCP server</h3>
   <p>
-    The CLI runs on your machine and stores its configuration (API URL, workspace, token) in a local
-    config file. It sends no telemetry. When you use features that talk to third parties — for
-    example attaching images to a GitHub pull request — the CLI uses your own credentials and talks
-    to that service directly, under that service's privacy policy.
+    The CLI can save your API address, workspace, and access token in a local configuration file. By
+    default, the CLI and MCP server send usage events so we can measure reliability and diagnose
+    errors.
+  </p>
+  <p>
+    Events include a random ID, timestamp, command or tool name, client type, detected agent name,
+    software version, operating system, processor architecture, runtime, duration, exit status, and
+    any reported error code. The local client reuses its ID across runs. These events omit file
+    contents, tool arguments, and access tokens.
+  </p>
+  <p>
+    <strong>To turn off local usage reporting</strong>, run <code>uploads telemetry disable</code>.
+    You can also set <code>UPLOADS_TELEMETRY_DISABLED=1</code> or <code>DO_NOT_TRACK=1</code> in the environment
+    that runs the CLI or local MCP server.
+  </p>
+  <p>
+    These settings do not disable hosted MCP reporting or service logs. We record tool names in
+    hosted traces. We also associate client names, versions, and last use with the credential or
+    account so we can diagnose compatibility problems.
+  </p>
+
+  <h3>Reports and feedback</h3>
+  <p>
+    When you submit a report or send feedback, we store the message and email the Uploads team. A
+    report can include diagnostic details, an optional text attachment, contact details you provide,
+    and your workspace and user identifiers when you sign in. Review attachments for secrets before
+    sending them.
   </p>
 
   <h2>How we use data</h2>
   <ul>
-    <li>To store and serve the files you upload.</li>
+    <li>To store, organize, and serve files and check for sensitive content.</li>
+    <li>To provide integrations, previews, and email summaries.</li>
     <li>To deliver invitations and authenticate workspace tokens.</li>
     <li>To take payment for a paid plan and manage the subscription behind it.</li>
     <li>To enforce rate limits and prevent abuse.</li>
@@ -124,8 +180,16 @@ import LegalLayout from "../layouts/LegalLayout.astro";
   <ul>
     <li>
       <strong>Cloudflare</strong> — hosts the API, MCP server, and website; stores the database and uploaded
-      files (R2); and sends invitation email. Request metadata passes through Cloudflare as part of normal
-      routing and logging.
+      files (R2); and sends account and invitation emails. Request metadata passes through Cloudflare
+      as part of normal routing and logging. Cloudflare can also resize images for safety checks and help
+      select highlights for email summaries from captions.
+    </li>
+    <li>
+      <strong>OpenRouter and its model providers</strong> process images and file details for the optional
+      classification and safety checks described above.
+    </li>
+    <li>
+      <strong>Slack</strong> receives replies, link previews, and notifications when you use the integration.
     </li>
     <li>
       <strong>Stripe</strong> — processes payments for paid plans, hosts the checkout page and the billing
@@ -134,7 +198,7 @@ import LegalLayout from "../layouts/LegalLayout.astro";
     </li>
     <li>
       <strong>GitHub</strong> — authenticates you if you sign in with GitHub or connect a GitHub account,
-      under GitHub's own privacy policy.
+      and receives attachment links and related details when we post on your behalf.
     </li>
     <li>
       <strong>Your own storage</strong> — workspaces can bring their own bucket (for example an S3-compatible
@@ -144,9 +208,9 @@ import LegalLayout from "../layouts/LegalLayout.astro";
 
   <h2>Security practices</h2>
   <p>
-    Traffic is served over HTTPS. Tokens are stored only as hashes and compared in constant time;
-    invitation codes are single-use and expire automatically. Uploads are validated by content (size
-    caps and a content-type allowlist checked against the actual bytes), and sensitive endpoints are
+    We use HTTPS and compare workspace bearer token hashes in constant time. Invitation codes are
+    single-use and expire automatically. Uploads are validated by content (size caps and a
+    content-type allowlist checked against the actual bytes), and sensitive endpoints are
     rate-limited. Access to production systems is limited to maintainers.
   </p>
 
@@ -162,6 +226,11 @@ import LegalLayout from "../layouts/LegalLayout.astro";
     </li>
     <li>
       Invitation codes: expire automatically (hours, not days) and are unusable after redemption.
+    </li>
+    <li>
+      We run a daily cleanup that removes CLI and MCP usage events older than 30 days. This cleanup
+      does not cover client activity records, support reports, or attachments. Those records have no
+      automatic expiry. Contact us to request deletion.
     </li>
     <li>Request and delivery logs: short-lived, retained for operational purposes only.</li>
     <li>
@@ -195,6 +264,11 @@ import LegalLayout from "../layouts/LegalLayout.astro";
 
   <h2>Revision history</h2>
   <ul>
+    <li>
+      <strong>December 20, 2026</strong> — Corrected the description of CLI and MCP usage reporting. Added
+      opt-out instructions, retention details, image checks, public link access, connected services, and
+      feedback. Updated sign-in and cookie details.
+    </li>
     <li>
       <strong>July 24, 2026</strong> — Described payment data and named Stripe as a service provider,
       for the Pro plan. Added an accounts section. Corrected two statements that had gone stale: the site

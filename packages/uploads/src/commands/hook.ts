@@ -1,11 +1,7 @@
 /**
  * `uploads hook pre-pr-screenshot` — agent PreToolUse / beforeShellExecution
- * handler, triggered on `gh pr create`. Two advisories, mutually exclusive:
- *  - staged-but-unattached files exist for the branch (any reason they got
- *    there) → a promote suggestion (issue #700): `uploads attach --promote`
- *    once the PR this command is about to open exists.
- *  - nothing is staged, but the branch touches UI files → the original
- *    (issue #379) "consider staging screenshots" advisory.
+ * handler, triggered on `gh pr create`. Stay quiet when the GitHub App will
+ * attach fresh staged files automatically.
  *
  * Always fail-open. Disable with UPLOADS_HOOK_DISABLE=1.
  */
@@ -35,11 +31,8 @@ Harness manifests no-op (exit 0, no output) when this binary is not on PATH.
 
   pre-pr-screenshot
     If the shell command is \`gh pr create\`:
-      - staged-but-unattached files exist for the branch → suggest promoting
-        them into the PR's managed comment once it exists (issue #700):
-        \`uploads attach --promote --pr <num>\`.
-      - otherwise, if the branch touches UI files → suggest staging with
-        \`uploads attach … --branch\`.
+      - flag stale files or a manual attachment step for this branch
+      - suggest a screenshot for UI changes if none are staged
 
 Disable with UPLOADS_HOOK_DISABLE=1.
 `;
@@ -51,8 +44,7 @@ export type StagedInspect = {
   count: number | null;
   /** Every matching file is older than 30 days. */
   allStale: boolean;
-  /** Other branches that still have staged files in the same lookup. */
-  foreignBranches: string[];
+  repo?: string;
 };
 
 export type HookDeps = {
@@ -124,10 +116,16 @@ export function leadingCdDir(command: string, base: string): string | null {
  */
 export function looksLikeGhPrCreate(command: string): boolean {
   const unquoted = command.replace(/"(?:\\.|[^"\\])*"|'[^']*'/g, '""');
-  return /(?:^|[;&|(\n])\s*(?:\w+=\S*\s+)*gh\s+pr\s+create(?![\w-])/.test(unquoted);
+  const invocation = unquoted.match(
+    /(?:^|[;&|(\n])\s*(?:\w+=\S*\s+)*gh\s+pr\s+create(?=\s|[;&|)]|$)([^;&|)\n]*)/,
+  );
+  if (!invocation) return false;
+  // Explicit targets may not match the checkout we're inspecting.
+  return !/(?:^|\s)(?:--(?:help|dry-run|head|repo|attach)(?:[=\s]|$)|-[hHR])/.test(invocation[1]);
 }
 
 export function isVisualPath(filePath: string): boolean {
+  if (/\.(?:test|spec)\.[^/]+$/i.test(filePath)) return false;
   return VISUAL_EXT.test(filePath) || EMAIL_PATH.test(filePath);
 }
 
@@ -185,65 +183,65 @@ function defaultGit(cwd: string): NonNullable<HookDeps["git"]> {
   };
 }
 
-async function defaultInspectStaged(branch: string): Promise<StagedInspect | null> {
+async function withTimeout<T>(request: Promise<T>): Promise<T | null> {
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    return await Promise.race([
+      request,
+      new Promise<null>((finish) => {
+        timer = setTimeout(() => finish(null), FIND_TIMEOUT_MS);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export function stagedFilters(repo: string, branch: string) {
+  return {
+    "gh.repo": repo.toLowerCase(),
+    "gh.branch": branch.toLowerCase(),
+    "gh.status": "staged",
+  };
+}
+
+async function defaultInspectStaged(branch: string, cwd: string): Promise<StagedInspect | null> {
   try {
     const config = resolveConfig({ requireToken: false });
     if (!config.token) return null;
     const client = createUploadsClient(config, { expiredTokens: fileExpiredTokenStore() });
-    let repo: string | undefined;
-    try {
-      repo = resolveRepo(undefined);
-    } catch {
-      repo = undefined;
-    }
-    const filters: Record<string, string> = { "gh.status": "staged" };
-    if (repo) filters["gh.repo"] = repo.toLowerCase();
-    const result = await Promise.race([
-      client.findFiles(filters, { limit: 20 }),
-      new Promise<never>((_, reject) => {
-        setTimeout(() => reject(new Error("find timeout")), FIND_TIMEOUT_MS);
+    // Never fall back to a workspace-wide scan. Resolve the repo in the same
+    // worktree as the branch, even when the harness launched us elsewhere.
+    const repo = resolveRepo(undefined, (cmd, args) =>
+      execFileSync(cmd, args, {
+        cwd,
+        encoding: "utf8",
+        timeout: 3000,
+        stdio: ["ignore", "pipe", "ignore"],
       }),
-    ]);
-    const wanted = branch.toLowerCase();
-    const mine: { stagedAt?: string }[] = [];
-    const foreign: string[] = [];
-    for (const item of result.items ?? []) {
-      const fileBranch = item.metadata?.["gh.branch"];
-      if (fileBranch && fileBranch.toLowerCase() !== wanted) {
-        if (!foreign.some((name) => name.toLowerCase() === fileBranch.toLowerCase())) {
-          foreign.push(fileBranch);
-        }
-        continue;
-      }
-      mine.push({ stagedAt: item.metadata?.["gh.staged-at"] });
-    }
+    );
+    const result = await withTimeout(client.findFiles(stagedFilters(repo, branch), { limit: 20 }));
+    if (!result) return null;
     const now = Date.now();
     const allStale =
-      mine.length > 0 &&
-      mine.every((file) => {
-        const at = file.stagedAt ? Date.parse(file.stagedAt) : Number.NaN;
+      !result.cursor &&
+      result.items.length > 0 &&
+      result.items.every((item) => {
+        const at = Date.parse(item.metadata?.["gh.staged-at"] ?? "");
         return Number.isFinite(at) && now - at > STALE_STAGED_MS;
       });
-    return { count: mine.length, allStale, foreignBranches: foreign };
+    return { count: result.items.length, allStale, repo };
   } catch {
     return null;
   }
 }
 
-async function defaultBinding(): Promise<StagedBinding | null> {
-  try {
-    const config = resolveConfig({ requireToken: false });
-    if (!config.token) return null;
-    const client = createUploadsClient(config, { expiredTokens: fileExpiredTokenStore() });
-    return await Promise.race([
-      resolveStagedBinding(client, resolveRepo(undefined)),
-      new Promise<never>((_, reject) => {
-        setTimeout(() => reject(new Error("binding timeout")), FIND_TIMEOUT_MS);
-      }),
-    ]);
-  } catch {
-    return null;
-  }
+async function defaultBinding(repo?: string): Promise<StagedBinding | null> {
+  if (!repo) return null;
+  const config = resolveConfig({ requireToken: false });
+  if (!config.token) return null;
+  const client = createUploadsClient(config, { expiredTokens: fileExpiredTokenStore() });
+  return withTimeout(resolveStagedBinding(client, repo));
 }
 
 function defaultIsFork(cwd: string): boolean | null {
@@ -289,70 +287,55 @@ export async function runPrePrScreenshot(deps: HookDeps): Promise<string | null>
     : deps.countStaged
       ? deps
           .countStaged(branch)
-          .then((count) =>
-            count === null ? null : { count, allStale: false, foreignBranches: [] as string[] },
-          )
-      : defaultInspectStaged(branch));
+          .then((count) => (count === null ? null : { count, allStale: false, repo: undefined }))
+      : defaultInspectStaged(branch, cwd));
   if (inspected === null || inspected.count === null) return null; // error/unconfigured → fail open
   const staged = inspected.count;
 
-  if (staged === 0 && inspected.foreignBranches.length > 0) {
-    const cmds = inspected.foreignBranches
-      .map((name) => `uploads unstage --branch ${name}`)
-      .join("; ");
-    const message =
-      `Nothing is staged for branch '${branch}', but ${inspected.foreignBranches.join(", ")} still has staged files. ` +
-      `If those files are on the wrong branch, run \`${cmds}\`.`;
-    return formatAdvisory(message, isCursorHookInput(raw));
-  }
-
-  // Promote suggestion (issue #700): staged-but-unattached files already
-  // exist for this branch right as its PR is about to open. The PR doesn't
-  // exist yet at this PreToolUse point, so its number isn't knowable here —
-  // the wording still gives the exact command shape, and a bare
-  // `attach --promote` (which infers the PR from the branch) works too.
-  // A set older than 30 days is more likely leftover than waiting (issue #1124).
-  if (staged > 0 && inspected.allStale) {
-    const noun = `${staged} file${staged === 1 ? "" : "s"} staged for branch '${branch}'`;
-    const message = `${noun} ${staged === 1 ? "is" : "are"} older than 30 days. If ${staged === 1 ? "it is" : "they are"} not for this pull request, run \`uploads unstage --branch ${branch}\` before opening it.`;
-    return formatAdvisory(message, isCursorHookInput(raw));
-  }
-
+  const advise = (message: string) => formatAdvisory(message, isCursorHookInput(raw));
   if (staged > 0) {
-    const fork = (deps.isFork ?? (() => defaultIsFork(cwd)))();
-    const forkNote =
-      fork === true
-        ? " Note: this looks like a fork branch, so staged screenshots won't auto-promote into the PR comment yet (see issue #317) — attach them manually if you use uploads."
-        : "";
-    const noun = `${staged} file${staged === 1 ? "" : "s"} staged for branch '${branch}' on uploads.sh`;
-    const binding = await (deps.binding ?? defaultBinding)().catch(() => null);
-    // Reuse the `uploads staged` binding wording. With a self binding the
-    // GitHub App promotes automatically, so the manual promote advice is wrong.
-    const message =
-      binding?.state === "self"
-        ? `${noun}: ${binding.message}.`
-        : binding?.state === "other"
-          ? `Branch '${branch}': ${binding.message}`
-          : `${noun} ${staged === 1 ? "isn't" : "aren't"} attached to a pull request yet. Once this PR opens, run ` +
-            "`uploads attach --promote --pr <num>` (or a bare `uploads attach --promote`, which infers " +
-            `the PR from the branch) to collect ${staged === 1 ? "it" : "them"} into the managed attachments comment.${forkNote}`;
-    return formatAdvisory(message, isCursorHookInput(raw));
+    if (inspected.allStale) {
+      return advise(
+        "Staged files are over 30 days old. Check `uploads staged` before opening this PR.",
+      );
+    }
+    const binding = await (deps.binding ? deps.binding() : defaultBinding(inspected.repo)).catch(
+      () => null,
+    );
+    if (binding?.state === "other") {
+      return advise(
+        "Staged files are in a different workspace from this repo. Check `uploads staged`.",
+      );
+    }
+    if ((deps.isFork ?? (() => defaultIsFork(cwd)))()) {
+      return advise(
+        "Fork PRs need manual attachment. Check the PR for screenshots after opening it.",
+      );
+    }
+    if (binding?.autoAttach) return null;
+    return advise(
+      "If staged files are missing after the PR opens, run `uploads attach --promote --pr <num>`.",
+    );
   }
+
+  // Skip the reminder when the command already embeds media.
+  if (
+    /github\.com\/user-attachments\/|https:\/\/(?:embed\.|storage\.)?uploads\.sh\/|!\[[^\]]*\]\(|<img\s/i.test(
+      command,
+    )
+  )
+    return null;
 
   const testFiles = deps.testFiles ?? process.env.UPLOADS_HOOK_TEST_FILES;
   const changed = testFiles ? testFiles.split("\n").filter(Boolean) : git.changedFiles();
   if (!anyVisual(changed)) return null;
 
-  const fork = (deps.isFork ?? (() => defaultIsFork(cwd)))();
-  const forkNote =
-    fork === true
-      ? " Note: this looks like a fork branch, so staged screenshots won't auto-promote into the PR comment yet (see issue #317) — attach them manually if you use uploads."
-      : "";
-  const message =
-    `This PR touches UI files (astro/tsx/jsx/vue/svelte/html/css/scss/less or an /email/ path) but no screenshots are staged for branch '${branch}' on uploads.sh. ` +
-    `Consider running \`uploads attach <shot.png> --branch --state after\` (and a --state before if useful) before or after opening the PR — the managed attachments comment assembles from staged files automatically.${forkNote}`;
-
-  return formatAdvisory(message, isCursorHookInput(raw));
+  if ((deps.isFork ?? (() => defaultIsFork(cwd)))()) {
+    return advise("If this fork changes the UI, attach a screenshot directly to the PR.");
+  }
+  return advise(
+    `If this UI change needs a screenshot, stage it on ${branch} with \`uploads attach <shot.png> --branch\`.`,
+  );
 }
 
 async function readStdin(): Promise<string> {

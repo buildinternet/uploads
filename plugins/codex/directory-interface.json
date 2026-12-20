@@ -1,7 +1,7 @@
 {
   "displayName": "Uploads",
-  "shortDescription": "Screenshots beside your conversation",
-  "longDescription": "Host screenshots, GIFs, recordings, and files on uploads.sh. Attach media to GitHub pull requests and issues, stage before and after screenshots, and review staged and attached files beside your conversation. Includes screenshot and uploads CLI workflow skills.",
+  "shortDescription": "Share screenshots on GitHub",
+  "longDescription": "Attach screenshots and recordings to GitHub pull requests and issues. Stage before and after images on a branch, review them beside your conversation, and update a screenshot at the same URL. Anyone with an Uploads link can view the file without signing in.",
   "defaultPrompt": [
     "Show staged and attached files for this repository and branch",
     "Attach this screenshot to the current pull request",

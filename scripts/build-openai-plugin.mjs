@@ -115,10 +115,24 @@ export function stageOpenAIPlugin(sourceRoot, destination, reviewConfig) {
       ...(reviewConfig ? { review: reviewMetadata(sourceRoot, reviewConfig) } : {}),
       publication: {
         release_notes:
-          "Includes the staged and attached conversation panel with larger image previews, per-shot labels and captions in managed GitHub comments, signed upload URLs for files on disk, and current screenshot and CLI workflow skills.",
+          "Includes OAuth connection details, the screenshot review panel, GitHub attachments, and guidance on public links and sensitive screenshots.",
       },
     },
   };
+  const listing = manifest.extensions["com.openai"].interface;
+  for (const key of ["displayName", "shortDescription"]) {
+    assert.ok(
+      listing[key]?.trim() && !/[\r\n]/.test(listing[key]) && listing[key].length <= 30,
+      `${key} must be one line of up to 30 characters`,
+    );
+  }
+  for (const key of ["websiteURL", "supportURL", "privacyPolicyURL", "termsOfServiceURL"]) {
+    const url = new URL(listing[key]);
+    assert.ok(
+      url.protocol === "https:" && !url.username && !url.password && listing[key].length <= 1024,
+      `${key} must be a public HTTPS URL without credentials`,
+    );
+  }
   assert.equal(manifest.extensions["com.openai"].interface.logo, "./assets/logo.png");
   assert.equal(manifest.extensions["com.openai"].interface.composerIcon, "./assets/logo.png");
   assert.ok(
@@ -137,7 +151,22 @@ export function stageOpenAIPlugin(sourceRoot, destination, reviewConfig) {
   writeJson(join(destination, "plugin.json"), manifest);
   writeJson(join(destination, "mcp.json"), {
     $schema: "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
-    mcpServers: { uploads: { type: "streamable-http", url: remote.url } },
+    mcpServers: {
+      uploads: {
+        type: "streamable-http",
+        url: remote.url,
+        extensions: {
+          "com.openai": {
+            auth: {
+              type: "oauth",
+              authorizationUrl: "https://uploads.sh/api/auth/oauth2/authorize",
+              tokenUrl: "https://auth.uploads.sh/api/auth/oauth2/token",
+              client: { mode: "cimd" },
+            },
+          },
+        },
+      },
+    },
   });
   mkdirSync(join(destination, "assets"));
   copyTree(join(sourceRoot, "assets/logo.png"), join(destination, "assets/logo.png"));

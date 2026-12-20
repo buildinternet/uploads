@@ -199,6 +199,10 @@ export function readFileArg(fileArg: string): Uint8Array {
 
 // --- put ---
 
+const ATTACHMENT_ACCESS = `Anyone with the public link can read the file without signing in. GitHub
+attachments use a random prefix when Uploads resolves a private repo prefix.
+Public repos and failed lookups use predictable paths. Redact before uploading.`;
+
 const PUT_HELP = `uploads put <file...> [options]
 uploads put --url <url> [options]
 
@@ -238,9 +242,7 @@ capture's derived metadata (path/url/env/viewport/state) is merged in
 automatically — explicit --meta/--state always win. A regenerated or edited
 file loses its sidecar silently (hash no longer matches).
 
-Uploads are public. --pr/--issue keys include the repo, number, and filename and
-remain public even for private/internal GitHub repositories. Upload only media
-that is safe at a predictable public URL.
+${ATTACHMENT_ACCESS}
 
 Overwrite semantics depend on the key (issue #174): --pr/--issue always
 hot-swap in place (no prompt) so embeds stay stable — human mode prints
@@ -1149,9 +1151,7 @@ comment. With no target, uses the pull request for the current branch.
 Multiple files upload in parallel (bounded concurrency). One bad file does not
 block the rest; JSON includes uploads + failures (exit 1 when any failed).
 
-Attachments are public and their repo/number/filename keys are predictable.
-Private/internal GitHub repository visibility does not restrict access; upload
-only media that is safe at a public URL.
+${ATTACHMENT_ACCESS}
 
 Same filename under the same PR/issue overwrites in place (no prompt) so the
 URL and every embed hot-swap. Human mode prints ">> replaced existing object

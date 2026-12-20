@@ -156,12 +156,13 @@ you staged earlier. All commands run under `npx @buildinternet/uploads …`
 without a global install.
 
 Sign in with GitHub or a magic link, then create your own workspace or accept
-an invite into one — see [enrollment](docs/enrollment.md). Hosted files are
-public URLs — private-repo attachments get non-guessable links
-([how that works](docs/private-attachments.md)), but anyone holding a URL can
-view the file. A file that looks like it shows a credential, ID, or card number
-is held for your review before it goes public, but don't rely on that: do not
-upload secrets or sensitive UI.
+an invite into one — see [enrollment](docs/enrollment.md). Anyone with a hosted file’s
+public URL can read it without signing in. Uploads uses a
+[random prefix](docs/private-attachments.md) when it can resolve a private
+repo and falls back to a predictable path if the lookup fails.
+Redact sensitive content first. When enabled, Uploads checks for likely
+credentials, IDs, and card numbers after upload. The file can be public
+before Uploads holds it for review.
 
 ## Require screenshots in CI
 

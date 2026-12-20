@@ -104,6 +104,10 @@ export const mcpDestroyPublic: McpToolAnnotations = {
   openWorldHint: true,
 };
 
+/** Shared by hosted and stdio tools that publish files. */
+export const mcpUploadNotice =
+  "Anyone with the public link can read the file without signing in. GitHub attachments use a random prefix for resolved private repos and predictable paths otherwise. Redact first. When enabled, checks for likely secrets and sensitive personal data can hold screenshots for review after upload.";
+
 /** Mutates first-party / internal state only (ledger, reports). */
 export const mcpWriteInternal: McpToolAnnotations = {
   readOnlyHint: false,
