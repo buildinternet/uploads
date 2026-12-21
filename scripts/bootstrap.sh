@@ -147,6 +147,15 @@ if have openssl; then
   [ -n "$AUTH_SECRET_VALUE" ] || AUTH_SECRET_VALUE="$(openssl rand -base64 32)"
   ensure_secret "$AUTH_DEV_VARS" "BETTER_AUTH_SECRET" "$AUTH_SECRET_VALUE" \
     "local Better Auth signing secret (never used in production)"
+  # Auth refuses /internal/* calls from the API unless both workers share this
+  # key, so membership lookups (and `pnpm dev:stack`) fail while it's empty.
+  # Reuse a value already in either file so the two stay equal.
+  INTERNAL_KEY_VALUE="$(grep -hE '^AUTH_INTERNAL_KEY=.+$' "$DEV_VARS" "$AUTH_DEV_VARS" 2>/dev/null | head -n1 | cut -d= -f2- || true)"
+  [ -n "$INTERNAL_KEY_VALUE" ] || INTERNAL_KEY_VALUE="$(openssl rand -hex 32)"
+  ensure_secret "$DEV_VARS" "AUTH_INTERNAL_KEY" "$INTERNAL_KEY_VALUE" \
+    "shared with apps/auth/.dev.vars for local API → auth internal calls"
+  ensure_secret "$AUTH_DEV_VARS" "AUTH_INTERNAL_KEY" "$INTERNAL_KEY_VALUE" \
+    "shared with apps/api/.dev.vars for local API → auth internal calls"
 else
   note "openssl not found — set API secrets and BETTER_AUTH_SECRET in local .dev.vars files by hand"
 fi
