@@ -115,6 +115,12 @@ Send the token in the `Authorization` header:
 Authorization: Bearer upk_…
 ```
 
+<div class="note">
+  Use OAuth for an agent you use day to day. A personal token in a fixed header expires after 90
+  days, and most clients then keep sending it instead of asking you to sign in again. Remove the
+  header and let the client sign in. Keep workspace tokens for CI.
+</div>
+
 Most tools need one scope. The [tool reference](#tools) shows it next to each tool.
 
 | Scope          | Grants                                         |
