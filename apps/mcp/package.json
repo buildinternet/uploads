@@ -29,7 +29,7 @@
     "@uploads/observability": "workspace:^",
     "@uploads/storage": "workspace:^",
     "@uploads/ui": "workspace:*",
-    "hono": "^4.13.22",
+    "hono": "^4.13.23",
     "jose": "^6.2.18",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"

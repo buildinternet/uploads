@@ -11,7 +11,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "hono": "^4.13.22"
+    "hono": "^4.13.23"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",

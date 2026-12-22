@@ -79,7 +79,7 @@
     "@uploads/storage": "workspace:^",
     "aws4fetch": "^1.0.20",
     "clawpdf": "^0.3.2",
-    "hono": "^4.13.22",
+    "hono": "^4.13.23",
     "jose": "^6.2.18",
     "mediabunny": "^1.50.9"
   },

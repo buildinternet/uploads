@@ -27,7 +27,7 @@
     "@uploads/comment-render": "workspace:^",
     "@uploads/observability": "workspace:^",
     "@uploads/ui": "workspace:*",
-    "astro": "^7.4.13",
+    "astro": "^7.4.14",
     "astro-expressive-code": "^0.44.4",
     "img-comparison-slider": "^8.0.7",
     "lucide-react": "^1.81.0",
