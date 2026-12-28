@@ -298,10 +298,14 @@ export async function createFeed(
     updated_at: now,
     deleted_at: null,
   };
-  await db
+  // Two requests can both miss the lookup above and insert the same scope. The
+  // conflict target is the live-row unique index, so the loser inserts nothing
+  // and returns the winner's row.
+  const inserted = await db
     .prepare(
       `INSERT INTO feeds (id, workspace, repo, path, number, kind, source, created_at, updated_at, deleted_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)
+       ON CONFLICT (workspace, repo, path, number) WHERE deleted_at IS NULL DO NOTHING`,
     )
     .bind(
       record.id,
@@ -315,6 +319,17 @@ export async function createFeed(
       record.updated_at,
     )
     .run();
+  if ((inserted.meta?.changes ?? 0) === 0) {
+    const winner = await findFeedByScope(
+      db,
+      record.workspace,
+      record.repo,
+      record.path,
+      record.number,
+    );
+    if (!winner) throw new Error("feed insert conflicted but no live row was found");
+    return { status: "ok", value: winner, created: false };
+  }
   return { status: "ok", value: record, created: true };
 }
 
