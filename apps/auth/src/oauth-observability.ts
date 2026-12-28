@@ -19,7 +19,9 @@
  *    meant to produce (see the issue).
  *  - `oauth_refresh_grant_failure` — any `/oauth2/token` refresh_token grant
  *    that ended in an OAuth error, tagged with the RFC 6749 error code
- *    (`invalid_grant`, `invalid_scope`, ...).
+ *    (`invalid_grant`, `invalid_scope`, ...) and, for `invalid_grant`, why
+ *    (see {@link RefreshFailureReason}). Carries the user id only when the
+ *    presented token still has a row.
  *  - `oauth_token_grant_no_refresh` — any successful `/oauth2/token`
  *    response, of any grant_type, that did NOT include a refresh_token.
  *    Would have made #911 (offline_access never granted, so no client ever
@@ -88,12 +90,23 @@ export type AuthEventName =
   | "oauth_refresh_grant_failure"
   | "oauth_token_grant_no_refresh";
 
+/**
+ * Why a refresh grant got `invalid_grant`, which the plugin reports with the
+ * same code for each:
+ *  - `token_not_found`: no row, so it was never ours or a family teardown
+ *    deleted it. The user is unknown.
+ *  - `client_mismatch`, `expired`, `revoked`: the row's state, checked in the
+ *    plugin's order.
+ */
+export type RefreshFailureReason = "token_not_found" | "client_mismatch" | "expired" | "revoked";
+
 export interface AuthEvent {
   name: AuthEventName;
   clientId?: string;
   userId?: string;
   grantType?: string;
   errorCode?: string;
+  reason?: RefreshFailureReason;
 }
 
 /**
@@ -108,6 +121,7 @@ export const AUTH_EVENT_BLOB_ORDER = [
   "grantType",
   "errorCode",
   "userId",
+  "reason",
 ] as const;
 
 /**
@@ -133,6 +147,7 @@ export function writeAuthEventPoint(
         event.grantType ?? "",
         event.errorCode ?? "",
         event.userId ?? "",
+        event.reason ?? "",
       ],
       doubles: [],
     });
@@ -147,6 +162,8 @@ export interface RefreshTokenPriorState {
   clientId: string;
   userId: string;
   wasRevoked: boolean;
+  /** Past `expires_at`. The plugin refuses these before its reuse check. */
+  expired: boolean;
   /** True when `rotationReplayExpiresAt` was still in the future at read
    * time — i.e. this request is inside the `refreshTokenReuseInterval`
    * grace for whichever earlier request rotated this token. */
@@ -227,6 +244,7 @@ export async function captureRefreshTokenPriorState(
         clientId: schema.oauthRefreshToken.clientId,
         userId: schema.oauthRefreshToken.userId,
         revoked: schema.oauthRefreshToken.revoked,
+        expiresAt: schema.oauthRefreshToken.expiresAt,
         rotationReplayExpiresAt: schema.oauthRefreshToken.rotationReplayExpiresAt,
       })
       .from(schema.oauthRefreshToken)
@@ -237,6 +255,7 @@ export async function captureRefreshTokenPriorState(
       clientId: row.clientId,
       userId: row.userId,
       wasRevoked: Boolean(row.revoked),
+      expired: row.expiresAt.getTime() < Date.now(),
       withinGrace: Boolean(
         row.rotationReplayExpiresAt && row.rotationReplayExpiresAt.getTime() > Date.now(),
       ),
@@ -252,9 +271,26 @@ export interface TokenGrantOutcome {
   success: boolean;
   /** RFC 6749 `error` value (e.g. `invalid_grant`), only set when `!success`. */
   errorCode?: string;
+  /** Read only to tell a missing token apart. Never written to an event: for
+   * other errors it can echo request input. */
+  errorDescription?: string;
   /** Only meaningful when `success`: did the response body carry a
    * `refresh_token`? */
   hasRefreshToken?: boolean;
+}
+
+function refreshFailureReason(
+  outcome: TokenGrantOutcome,
+  prior: RefreshTokenPriorState | undefined,
+): RefreshFailureReason | undefined {
+  if (outcome.errorCode !== "invalid_grant") return undefined;
+  // The plugin's description for "no row with this token".
+  if (outcome.errorDescription === "session not found") return "token_not_found";
+  if (!prior) return undefined;
+  if (outcome.clientId && prior.clientId !== outcome.clientId) return "client_mismatch";
+  if (prior.expired) return "expired";
+  if (prior.wasRevoked) return "revoked";
+  return undefined;
 }
 
 /**
@@ -271,17 +307,21 @@ export function classifyTokenGrantEvents(
 
   if (outcome.grantType === "refresh_token") {
     if (!outcome.success) {
+      const reason = refreshFailureReason(outcome, priorRefreshState);
       events.push({
         name: "oauth_refresh_grant_failure",
         clientId: outcome.clientId,
         grantType: outcome.grantType,
         errorCode: outcome.errorCode,
+        userId: priorRefreshState?.userId,
+        reason,
       });
       // Family teardown: the presented token was already revoked AND its
       // reuse grace had already expired at read time — exactly the branch
       // in the plugin's handler that calls invalidateRefreshFamily before
-      // throwing invalid_grant.
-      if (priorRefreshState?.wasRevoked && !priorRefreshState.withinGrace) {
+      // throwing invalid_grant. A token that is also past `expires_at`, or
+      // was issued to another client, is refused before that branch.
+      if (reason === "revoked" && priorRefreshState && !priorRefreshState.withinGrace) {
         events.push({
           name: "oauth_refresh_family_teardown",
           clientId: priorRefreshState.clientId,
@@ -346,12 +386,17 @@ export function buildTokenGrantAfterHandler(
       const returned = ctx.context.returned;
       let outcome: TokenGrantOutcome;
       if (isApiError(returned)) {
-        const errorBody = (returned as { body?: { error?: unknown } }).body;
+        const errorBody = (returned as { body?: { error?: unknown; error_description?: unknown } })
+          .body;
         outcome = {
           grantType,
           clientId,
           success: false,
           errorCode: typeof errorBody?.error === "string" ? errorBody.error : undefined,
+          errorDescription:
+            typeof errorBody?.error_description === "string"
+              ? errorBody.error_description
+              : undefined,
         };
       } else if (returned && typeof returned === "object") {
         const responseBody = returned as { refresh_token?: unknown };

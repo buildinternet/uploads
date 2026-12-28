@@ -376,6 +376,24 @@ describe("feed persistence against SQLite", () => {
     }
   });
 
+  it("returns the same row to concurrent creates for one scope", async () => {
+    const sqlite = newSqlite();
+    try {
+      const db = database(sqlite);
+      const input = { workspace: "alpha", repo: "acme/web", pr: 9, source: "comment" } as const;
+      const results = await Promise.all([createFeed(db, input), createFeed(db, input)]);
+      const ok = results.map((result) => {
+        if (result.status !== "ok") throw new Error("create failed");
+        return result;
+      });
+      expect(ok.map((result) => result.created).sort()).toEqual([false, true]);
+      expect(ok[0]!.value).toEqual(ok[1]!.value);
+      expect((await listFeeds(db, "alpha")).feeds).toHaveLength(1);
+    } finally {
+      sqlite.close();
+    }
+  });
+
   it("maps legacy NULL-source rows to null and counts repo-scoped ones toward the cap", async () => {
     const sqlite = newSqlite();
     try {
