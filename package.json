@@ -83,7 +83,7 @@
     "oxlint": "^1.72.0",
     "oxlint-tsgolint": "^0.24.0",
     "portless": "^0.15.4",
-    "prettier": "^3.10.1",
+    "prettier": "^3.10.3",
     "prettier-plugin-astro": "^0.14.1",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2"

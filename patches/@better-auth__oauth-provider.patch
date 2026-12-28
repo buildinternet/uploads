@@ -1,6 +1,6 @@
---- a/dist/authorize-QdQa8Sf6.mjs
-+++ b/dist/authorize-QdQa8Sf6.mjs
-@@ -5027,6 +5027,35 @@
+--- a/dist/authorize-CLD6hoUb.mjs
++++ b/dist/authorize-CLD6hoUb.mjs
+@@ -5036,6 +5036,35 @@ async function consumeClientAssertion(ctx, opts, params) {
  * jti is consumed, so a caller can refuse a client it does not serve without
  * spending the assertion or reaching out to a `jwks_uri`.
  */
@@ -36,7 +36,7 @@
  async function verifyClientAssertion(ctx, opts, clientAssertion, clientAssertionType, clientIdHint, expectedAudience, options) {
  	const requestedSequence = getJwksCache(opts).nextSequence;
  	if (clientAssertionType !== CLIENT_ASSERTION_TYPE) throw new APIError$1("BAD_REQUEST", {
-@@ -5081,7 +5110,11 @@
+@@ -5090,7 +5119,11 @@ async function verifyClientAssertion(ctx, opts, clientAssertion, clientAssertion
  	const jwks = await fetchClientJwks(ctx, opts, client);
  	const endpointAudience = expectedAudience ?? getAuthEndpointUrl(ctx, "/oauth2/token");
  	const issuerAudience = getIssuer(ctx, opts);

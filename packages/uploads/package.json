@@ -53,7 +53,7 @@
     }
   },
   "devDependencies": {
-    "@types/node": "^26.6.11",
+    "@types/node": "^26.6.12",
     "ai": "^7.0.183",
     "files-sdk": "^3.2.1",
     "typescript": "^7.0.2",

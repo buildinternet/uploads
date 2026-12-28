@@ -79,16 +79,16 @@
     "@uploads/storage": "workspace:^",
     "aws4fetch": "^1.0.20",
     "clawpdf": "^0.3.2",
-    "hono": "^4.13.23",
+    "hono": "^4.13.28",
     "jose": "^6.2.18",
     "mediabunny": "^1.50.9"
   },
   "devDependencies": {
-    "@types/node": "^26.6.11",
+    "@types/node": "^26.6.12",
     "@uploads/auth": "workspace:^",
     "jpeg-js": "^0.4.4",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2",
-    "wrangler": "^4.168.0"
+    "wrangler": "^4.177.0"
   }
 }
