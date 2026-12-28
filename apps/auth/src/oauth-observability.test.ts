@@ -51,6 +51,7 @@ describe("writeAuthEventPoint", () => {
         userId: "user-1",
         grantType: "refresh_token",
         errorCode: "invalid_grant",
+        reason: "revoked",
       },
     );
     expect(points).toEqual([
@@ -62,6 +63,7 @@ describe("writeAuthEventPoint", () => {
           "refresh_token",
           "invalid_grant",
           "user-1",
+          "revoked",
         ],
         doubles: [],
       },
@@ -112,7 +114,13 @@ describe("classifyTokenGrantEvents", () => {
           success: false,
           errorCode: "invalid_grant",
         },
-        { clientId: "client-1", userId: "user-1", wasRevoked: true, withinGrace: false },
+        {
+          clientId: "client-1",
+          userId: "user-1",
+          wasRevoked: true,
+          expired: false,
+          withinGrace: false,
+        },
       ),
     ).toEqual<AuthEvent[]>([
       {
@@ -120,6 +128,8 @@ describe("classifyTokenGrantEvents", () => {
         clientId: "client-1",
         grantType: "refresh_token",
         errorCode: "invalid_grant",
+        userId: "user-1",
+        reason: "revoked",
       },
       { name: "oauth_refresh_family_teardown", clientId: "client-1", userId: "user-1" },
     ]);
@@ -129,7 +139,13 @@ describe("classifyTokenGrantEvents", () => {
     expect(
       classifyTokenGrantEvents(
         { grantType: "refresh_token", clientId: "client-1", success: true, hasRefreshToken: true },
-        { clientId: "client-1", userId: "user-1", wasRevoked: true, withinGrace: true },
+        {
+          clientId: "client-1",
+          userId: "user-1",
+          wasRevoked: true,
+          expired: false,
+          withinGrace: true,
+        },
       ),
     ).toEqual<AuthEvent[]>([
       { name: "oauth_refresh_replay_hit", clientId: "client-1", userId: "user-1" },
@@ -181,7 +197,13 @@ describe("classifyTokenGrantEvents", () => {
     expect(
       classifyTokenGrantEvents(
         { grantType: "refresh_token", clientId: "client-1", success: true, hasRefreshToken: false },
-        { clientId: "client-1", userId: "user-1", wasRevoked: true, withinGrace: true },
+        {
+          clientId: "client-1",
+          userId: "user-1",
+          wasRevoked: true,
+          expired: false,
+          withinGrace: true,
+        },
       ),
     ).toEqual<AuthEvent[]>([
       { name: "oauth_refresh_replay_hit", clientId: "client-1", userId: "user-1" },
@@ -441,5 +463,64 @@ describe("captureRefreshTokenPriorState + before/after correlation (real handler
     expect(teardown?.blobs[4]).toBe(userId);
     const failure = points.find((p) => p.blobs[0] === "oauth_refresh_grant_failure");
     expect(failure?.blobs[3]).toBe("invalid_grant");
+    expect(failure?.blobs[4]).toBe(userId);
+    expect(failure?.blobs[5]).toBe("revoked");
+
+    // The teardown deleted the row, so a client that keeps retrying the same
+    // token is now refused for a different reason, and has no known user.
+    points.length = 0;
+    const retry = await refresh(env, clientId, rawToken);
+    expect(retry.status).toBe(400);
+    expect(points.map((p) => p.blobs)).toEqual([
+      [
+        "oauth_refresh_grant_failure",
+        clientId,
+        "refresh_token",
+        "invalid_grant",
+        "",
+        "token_not_found",
+      ],
+    ]);
+  });
+
+  it("end-to-end: a rotated token past its expiry is a failure, not a family teardown", async () => {
+    const points: { blobs: string[] }[] = [];
+    const env = dbEnv({
+      AUTH_EVENTS: { writeDataPoint: (p: { blobs: string[] }) => points.push(p) } as never,
+    });
+    const clientId = await registerClient(env);
+    const userId = await seedUser(env);
+    const rawToken = "e2e-expired-raw-token";
+    const orm = drizzle(env.DB, { schema });
+    const tokenHash = await hashToken(rawToken);
+    await orm.insert(schema.oauthRefreshToken).values({
+      id: crypto.randomUUID(),
+      token: tokenHash,
+      clientId,
+      userId,
+      scopes: ["files:read", "files:write", "offline_access"],
+      revoked: new Date(Date.now() - 60_000),
+      rotatedAt: new Date(Date.now() - 60_000),
+      rotationReplayExpiresAt: new Date(Date.now() - 30_000),
+      createdAt: new Date(Date.now() - 120_000),
+      expiresAt: new Date(Date.now() - 10_000),
+    });
+
+    expect((await refresh(env, clientId, rawToken)).status).toBe(400);
+    expect(points.map((p) => p.blobs)).toEqual([
+      [
+        "oauth_refresh_grant_failure",
+        clientId,
+        "refresh_token",
+        "invalid_grant",
+        userId,
+        "expired",
+      ],
+    ]);
+    const rows = await orm
+      .select({ id: schema.oauthRefreshToken.id })
+      .from(schema.oauthRefreshToken)
+      .where(eq(schema.oauthRefreshToken.token, tokenHash));
+    expect(rows).toHaveLength(1);
   });
 });
