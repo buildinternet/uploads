@@ -17,22 +17,22 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@better-auth/cimd": "^1.7.28",
-    "@better-auth/infra": "^0.4.31",
-    "@better-auth/oauth-provider": "^1.7.28",
-    "@better-auth/stripe": "^1.7.28",
+    "@better-auth/cimd": "^1.7.32",
+    "@better-auth/infra": "^0.4.36",
+    "@better-auth/oauth-provider": "^1.7.32",
+    "@better-auth/stripe": "^1.7.32",
     "@uploads/billing": "workspace:^",
     "@uploads/email": "workspace:^",
     "@uploads/observability": "workspace:^",
-    "better-auth": "^1.7.28",
+    "better-auth": "^1.7.32",
     "drizzle-orm": "^0.45.4",
-    "hono": "^4.13.23",
+    "hono": "^4.13.28",
     "stripe": "^23.3.0"
   },
   "devDependencies": {
-    "@types/node": "^26.6.11",
+    "@types/node": "^26.6.12",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2",
-    "wrangler": "^4.168.0"
+    "wrangler": "^4.177.0"
   }
 }
