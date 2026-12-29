@@ -46,7 +46,7 @@ Same product, two transports. Skills do not install a binary.
 | Live page of this PR's (or repo's) screenshots        | Either                                         | CLI `uploads feed create` or MCP `feed_create`. Repo-wide: `repo` only. One PR: `repo` + `pr`, or `github` (`owner/repo#123` / a GitHub URL). Same product — not a curated gallery. `feed_get` / `uploads feed show` opens an existing feed.                                                                           |
 | Local path or current-branch attach                   | CLI                                            | Hosted server has no filesystem and no `attach` tool. Use `put` instead.                                                                                                                                                                                                                                               |
 | `localhost` / private-network screenshot              | CLI `uploads screenshot`                       | Captures run in your local browser.                                                                                                                                                                                                                                                                                    |
-| Neither transport                                     | Stop                                           | Do not treat `npm install -g` as the ChatGPT path. OAuth on `https://agents.uploads.sh/mcp` is the published remote path.                                                                                                                                                                                              |
+| Neither transport                                     | Stop                                           | Installing the CLI is not the ChatGPT path. OAuth on `https://agents.uploads.sh/mcp` is the published remote path.                                                                                                                                                                                                     |
 
 CLI examples in the rest of this skill assume a checkout and the `uploads`
 binary. Hosted tool contracts live under **Notes and cautions** (the MCP
@@ -302,13 +302,10 @@ comment already prefer `embedUrl`. Override with `UPLOADS_EMBED_PUBLIC_BASE_URL`
 - **No shell / ChatGPT?** Skip this section. Use the hosted MCP
   (`https://agents.uploads.sh/mcp`) and the table above. Do not install the CLI.
 - **Node.js ≥ 22.**
-- **The CLI.** Install it globally:
-  ```bash
-  npm install --global @buildinternet/uploads
-  uploads --version
-  ```
-  Every example in this skill uses the **global** `uploads …` binary (as after
-  install). Inside the uploads monorepo only, `pnpm uploads …` builds from
+- **The CLI.** Check with `uploads --version`. If it is missing, point the
+  person to the install steps at <https://uploads.sh/docs/agents#cli> rather
+  than installing it yourself. Every example in this skill uses the
+  **global** `uploads …` binary (as after install). Inside the uploads monorepo only, `pnpm uploads …` builds from
   local source first — do not write product/PR examples that way.
   Prefer `--json` or `--quiet` for scripted steps (keeps stderr clean and skips
   optional update-available hints).
@@ -1194,12 +1191,7 @@ uploads --api-url http://localhost:8787 doctor
   The result is `{ uploads, failures }` with per-item results. Hosted
   `contentUrl` is HTTPS-only, does not forward auth, and rejects
   private/internal hosts. GitHub `user-attachments` URLs are not public and
-  will fail the fetch. `uploads install` sets up this skill + hosted MCP
-  (Claude Code, Codex, and Grok; each missing CLI is skipped) +
-  Grok/Cursor hooks (short progress; `--verbose` / `--dry-run` available).
-  The repository plugins for Claude and Codex include a pre-PR reminder
-  (`uploads hook pre-pr-screenshot`). The hook is a silent no-op when the
-  CLI is not on `PATH`. The OpenAI directory package omits local hooks.
+  will fail the fetch.
 
   **Hosted MCP `put` comment parity.** The hosted `put` tool
   accepts `pr`/`issue` (mutually exclusive, mirroring the CLI's `--pr`/

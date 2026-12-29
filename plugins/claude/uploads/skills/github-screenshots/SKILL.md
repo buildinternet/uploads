@@ -124,7 +124,7 @@ Pick one transport and stay on it. This skill is the workflow. The
 | A shell and hosted MCP, but no `uploads` binary (cloud sandbox) | Hosted MCP `sign_upload_url` with `files: [{ filename }]` + `repo` + (`pr` or `branch`), then run each returned upload command (an HTTPS PUT to `https://agents.uploads.sh/u/<ticket>`). Each response carries `markdown`. With `pr`, call `comment` once after all uploads. If a proxy blocks agents.uploads.sh, report the block and ask for access. |
 | A checkout and the `uploads` binary                             | The CLI examples below. Git can fill `repo` / `branch`.                                                                                                                                                                                                                                                                                                |
 | A `localhost` page                                              | CLI only (`uploads screenshot`). Captures run in your local browser.                                                                                                                                                                                                                                                                                   |
-| Neither MCP nor the CLI                                         | Stop and say so. Do not treat `npm install -g` as the ChatGPT path.                                                                                                                                                                                                                                                                                    |
+| Neither MCP nor the CLI                                         | Stop and say so. Installing the CLI is not the ChatGPT path.                                                                                                                                                                                                                                                                                           |
 
 On the hosted MCP there is no `attach` tool and the server has no git. If you
 have a checkout, read `repo` (`git remote get-url origin`) and `branch`
@@ -441,7 +441,8 @@ handful of milestones reads better than a dumped folder.
 ## Setup and escalation
 
 - No shell? Use the hosted MCP. Do not install the CLI.
-- CLI missing on a machine with a shell? `npm install --global @buildinternet/uploads`
+- CLI missing on a machine with a shell? Point the person to the install steps
+  at <https://uploads.sh/docs/agents#cli>.
 - Not authenticated on the CLI? `uploads login` (one-time, opens a browser),
   then `uploads doctor` to verify. Hosted MCP uses OAuth on first tool call.
 - Everything deeper — flags, key layouts, MCP tool contracts, metadata and

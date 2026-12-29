@@ -22,11 +22,6 @@ serves every listing below. The plugin runs no hooks or local code.
 The slash names in the table are how Claude Code invokes the skills. Other
 agents discover the same `skills/` directory by layout.
 
-In Claude Code you can also add the optional
-[uploads-mod](https://github.com/buildinternet/uploads/tree/main/plugins/claude/uploads-mod) plugin from the same marketplace. It
-shows staged screenshots above the prompt, attaches them when `gh pr create`
-opens a PR, and reminds you to stage screenshots before a UI PR.
-
 ## Install
 
 Pick your agent. The same folder serves both listings.
@@ -36,7 +31,6 @@ Pick your agent. The same folder serves both listings.
 ```
 /plugin marketplace add buildinternet/uploads
 /plugin install uploads@uploads
-/plugin install uploads-mod@uploads   # optional, see above
 ```
 
 uploads is also listed in the
