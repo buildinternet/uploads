@@ -1398,9 +1398,9 @@ function createRemoteToolkit(ctx: RemoteToolContext) {
       annotations: mcpDestroyPublic,
       securitySchemes: mcpOAuthWrite,
       description:
-        "Upload files to the authenticated workspace and get a public URL plus GitHub-ready markdown. Files on disk and a shell to run curl? Use `sign_upload_url` instead, which skips base64. Prefer the returned `embedUrl` in GitHub markdown. " +
+        "Upload files to the authenticated workspace and get a public URL plus GitHub-ready markdown. Files on disk and a shell? Use `sign_upload_url` instead, so the file doesn't pass through the tool call. Prefer the returned `embedUrl` in GitHub markdown. " +
         mcpUploadNotice +
-        " Pass `pr`+`repo` to attach to a PR (stable key + managed comment, which updates itself and shows each image's `screen`, `state` and `caption`; a repo with `prArtifacts` on also gets the same block as a PR artifact). A result with `holdCheck: \"pending\"` may still be held for review if it shows a secret; `comment.held` counts files on the PR or issue held for review; see `list_held`. Pass `branch`+`repo` to stage for a PR that does not exist yet; if that branch already has one open PR (repo linked to this workspace), the file attaches to it instead. This server has no git, so in a checkout read `repo` and `branch` from git and always pass them. When the bytes are already at a public HTTPS URL, pass `contentUrl` instead of base64 — the server fetches them. Accepts images (PNG, JPEG, GIF, WebP, AVIF), video (MP4, WebM, MOV), PDF, zip, gzip, and text (plain, markdown, CSV, JSON). SVG and XML are accepted only on storage lanes verified to serve them sandboxed (see the workspace's storage settings); HTML is rejected.",
+        " Pass `pr`+`repo` to attach to a PR (stable key + managed comment, which updates itself and shows each image's `screen`, `state` and `caption`; a repo with `prArtifacts` on also gets the same block as a PR artifact). A result with `holdCheck: \"pending\"` may still be held for review if it shows a secret; `comment.held` counts files on the PR or issue held for review; see `list_held`. Pass `branch`+`repo` to stage for a PR that does not exist yet; if that branch already has one open PR (repo linked to this workspace), the file attaches to it instead. This server has no git, so in a checkout read `repo` and `branch` from git and always pass them. When the file is already at a public link, pass `contentUrl` instead and Uploads fetches it. Accepts images (PNG, JPEG, GIF, WebP, AVIF), video (MP4, WebM, MOV), PDF, zip, gzip, and text (plain, markdown, CSV, JSON). SVG and XML are accepted only where the workspace's storage settings allow them; HTML is rejected.",
       inputSchema: {
         type: "object",
         properties: {
@@ -1412,12 +1412,12 @@ function createRemoteToolkit(ctx: RemoteToolContext) {
           contentUrl: {
             type: "string",
             description:
-              "Public HTTPS URL of an already-hosted file to fetch and re-host. Filename is optional when the URL path has a leaf. No auth headers are forwarded; private/internal hosts are rejected. Exactly one of contentBase64, contentUrl, or files is required.",
+              "Public `https://` link to a file Uploads should fetch and host. Filename is optional when the link ends in a file name. Uploads fetches it without your sign-in and refuses private network addresses. Exactly one of contentBase64, contentUrl, or files is required.",
           },
           filename: {
             type: "string",
             description:
-              "Filename for the content (drives the key and content type). Required with contentBase64; optional with contentUrl when the URL path has a leaf.",
+              "Filename for the content (drives the key and content type). Required with contentBase64; optional with contentUrl when the link ends in a file name.",
           },
           files: {
             type: "array",
@@ -1427,7 +1427,7 @@ function createRemoteToolkit(ctx: RemoteToolContext) {
                 filename: {
                   type: "string",
                   description:
-                    "Filename for this item (drives the key and content type). Required with contentBase64; optional with contentUrl when the URL path has a leaf.",
+                    "Filename for this item (drives the key and content type). Required with contentBase64; optional with contentUrl when the link ends in a file name.",
                 },
                 contentBase64: {
                   type: "string",
@@ -1437,7 +1437,7 @@ function createRemoteToolkit(ctx: RemoteToolContext) {
                 contentUrl: {
                   type: "string",
                   description:
-                    "Public HTTPS URL to fetch for this item. Exactly one of contentBase64 or contentUrl per item.",
+                    "Public `https://` link for Uploads to fetch for this item. Exactly one of contentBase64 or contentUrl per item.",
                 },
                 alt: {
                   type: "string",
@@ -1447,7 +1447,7 @@ function createRemoteToolkit(ctx: RemoteToolContext) {
               },
               additionalProperties: false,
             },
-            description: `Multiple files in one call (max ${MAX_PUT_FILES}). Each item needs contentBase64 or contentUrl. Filename is optional with contentUrl when the URL path has a leaf. Cannot combine with contentBase64, contentUrl, filename, or key.`,
+            description: `Multiple files in one call (max ${MAX_PUT_FILES}). Each item needs contentBase64 or contentUrl. Filename is optional with contentUrl when the link ends in a file name. Cannot combine with contentBase64, contentUrl, filename, or key.`,
           },
           key: {
             type: "string",
@@ -1521,7 +1521,7 @@ function createRemoteToolkit(ctx: RemoteToolContext) {
       title: "Sign upload URLs",
       annotations: mcpDestroyPublic,
       securitySchemes: mcpOAuthWrite,
-      description: `Get short-lived upload URLs so a shell can send files straight from disk, without base64 in the tool call. Use this instead of \`put\` when the files are on a local or sandbox disk and you can run curl. Takes \`put\`'s arguments without the bytes, plus \`files: [{ filename, alt? }]\` (max ${MAX_PUT_FILES}). This server has no git: in a checkout, pass \`repo\` and \`branch\` read from git. Run each returned \`curl\` line from the folder holding the file (or swap in its path); the response is the same JSON \`put\` returns, including \`markdown\`. URLs expire after 15 minutes; each takes a file up to its \`maxBytes\` (the workspace's upload limit, at most 100 MB). With \`pr\`/\`issue\`, call \`comment\` once after every upload succeeds. If a proxy blocks agents.uploads.sh, report the block and ask for access. ${mcpUploadNotice}`,
+      description: `Get a short-lived upload link per file, so a shell can send files straight from disk instead of through the tool call. Use this instead of \`put\` when the files are on a local or sandbox disk and you have a shell. Takes \`put\`'s arguments without the bytes, plus \`files: [{ filename, alt? }]\` (max ${MAX_PUT_FILES}). This server has no git: in a checkout, pass \`repo\` and \`branch\` read from git. Each result has an \`uploadUrl\` and a ready \`curl\` line that sends the file there; use it from the folder holding the file (or swap in its path). Each upload returns the same result as \`put\`, including \`markdown\`. Links expire after 15 minutes and take a file up to \`maxBytes\` (the workspace's upload limit, at most 100 MB). With \`pr\`/\`issue\`, call \`comment\` once after every upload succeeds. If the sandbox can't reach agents.uploads.sh, say so and ask for access. ${mcpUploadNotice}`,
       inputSchema: {
         type: "object",
         properties: {
@@ -1633,7 +1633,7 @@ function createRemoteToolkit(ctx: RemoteToolContext) {
           expiresAt,
           uploads,
           ...(next ? { next } : {}),
-          hint: "If curl fails with a 403 from a proxy, this sandbox blocks agents.uploads.sh. Ask the person to allow it in the environment's network settings, or fall back to put with contentBase64.",
+          hint: "If an upload is refused before it reaches agents.uploads.sh, this sandbox blocks the site. Ask the person to allow it in the environment's network settings, or use put with contentBase64 instead.",
         };
       },
     },

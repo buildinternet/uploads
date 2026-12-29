@@ -6,10 +6,9 @@ on [uploads.sh](https://uploads.sh) and gives your agent a stable public URL
 to embed, so a PR can show a before/after or a recording of the bug instead of
 describing it in prose.
 
-The plugin is one folder (`plugins/claude/uploads`) in the common agent-plugin
-layout. `.claude-plugin/plugin.json` is the manifest, `.mcp.json` declares the
-hosted MCP server, and `skills/` holds the three skills. The same folder
-serves every listing below. The plugin runs no hooks or local code.
+The plugin is two skills plus a connection to the hosted uploads.sh MCP
+server. It runs no hooks or local code, and the same folder serves every
+listing below.
 
 ## What it bundles
 
@@ -47,9 +46,9 @@ when the catalog entry is bumped.
 
 ## Sign in
 
-On first use, the MCP server opens the uploads.sh sign-in and consent screen
-in your browser. The token it issues can read and write files in the workspace
-you pick. See <https://uploads.sh/auth.md>.
+On first use, the MCP server opens the uploads.sh sign-in screen in your
+browser. Signing in lets your agent read and write files in the workspace you
+pick.
 
 ## License
 
@@ -65,13 +64,12 @@ The plugin reaches these uploads.sh services:
   upload, their file names, and metadata such as the repository, branch, and
   PR number. Uploaded files are served from a public URL on uploads.sh, so
   anyone with the link can view them.
-- **`api.uploads.sh`**: the REST API used by the optional `uploads` CLI. The
-  skills only send requests here if you install the CLI and your agent runs
-  it.
+- **`api.uploads.sh`**: used by the optional `uploads` CLI, and only if you
+  install it and your agent runs it.
 - **GitHub**: when you attach files to a PR or issue, one comment that embeds
   them is posted or updated. The uploads.sh GitHub App posts it in
   repositories where you install the app; otherwise the CLI posts it through
-  your local `gh` login.
+  your own GitHub sign-in on your machine.
 
 See the [privacy policy](https://uploads.sh/privacy) and
 [terms](https://uploads.sh/terms).

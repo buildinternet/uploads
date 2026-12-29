@@ -21,8 +21,8 @@ alone is enough.
 
 This skill covers both transports: the **`uploads` CLI** (local files, git,
 localhost) and the hosted MCP at `https://agents.uploads.sh/mcp` (bytes you
-already have, or a public HTTPS URL to fetch, no checkout). Both PUT to the
-uploads.sh API and return a stable public URL plus ready-to-paste markdown.
+already have, or a public link to fetch, no checkout). Both upload to
+uploads.sh and return a stable public URL plus ready-to-paste markdown.
 
 Anyone with the link can read the file without signing in. Inspect screenshots
 and redact sensitive content before sharing. When enabled, Uploads checks for
@@ -36,17 +36,17 @@ The CLI can fall back to local `gh`. Hosted MCP is bot-only.
 
 Same product, two transports. Skills do not install a binary.
 
-| Need                                                  | Use                                            | Why                                                                                                                                                                                                                                                                                                                    |
-| ----------------------------------------------------- | ---------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Bytes already in context (ChatGPT attachment, base64) | Hosted MCP `put`                               | `files: [{ filename, contentBase64 }]`. Pass `repo` + (`pr` \| `branch`). No git inference.                                                                                                                                                                                                                            |
-| File on a sandbox disk, shell but no CLI              | Hosted MCP `sign_upload_url`                   | Returns one upload command per file: an HTTPS PUT of that file to `https://agents.uploads.sh/u/<ticket>` (15 min, up to the plan's upload limit). The PUT response is `put`'s JSON. With `pr`/`issue`, call `comment` once after. Sandbox must allow agents.uploads.sh.                                                |
-| File already at a public HTTPS URL                    | CLI `put --url` or hosted MCP `put`            | CLI: `uploads put --url https://… --pr 123`. Hosted: `{ contentUrl }` (filename optional when the URL path has a leaf). Worker/CLI fetches; no auth headers. Hosted rejects private/internal hosts. CLI (and stdio MCP) also fetch `http://localhost` / `127.0.0.1` / `*.localhost`. LAN and link-local stay rejected. |
-| List, find, metadata, comment, promote                | Either                                         | Hosted: `list`, `find_files`, `get_metadata` / `set_metadata`, `comment`, `promote`. CLI: `uploads list` / `find` / `meta` / `comment` / `attach --promote`.                                                                                                                                                           |
-| Recent tagged files, by pull request or by repo       | Hosted MCP `list_activity` / `list_repo_files` | Hosted only. `list_activity` groups by pull (default) or repo. `list_repo_files` needs `repo`. Times are tag metadata, not upload time. Does not publish a feed.                                                                                                                                                       |
-| Live page of this PR's (or repo's) screenshots        | Either                                         | CLI `uploads feed create` or MCP `feed_create`. Repo-wide: `repo` only. One PR: `repo` + `pr`, or `github` (`owner/repo#123` / a GitHub URL). Same product — not a curated gallery. `feed_get` / `uploads feed show` opens an existing feed.                                                                           |
-| Local path or current-branch attach                   | CLI                                            | Hosted server has no filesystem and no `attach` tool. Use `put` instead.                                                                                                                                                                                                                                               |
-| `localhost` / private-network screenshot              | CLI `uploads screenshot`                       | Captures run in your local browser.                                                                                                                                                                                                                                                                                    |
-| Neither transport                                     | Stop                                           | Installing the CLI is not the ChatGPT path. OAuth on `https://agents.uploads.sh/mcp` is the published remote path.                                                                                                                                                                                                     |
+| Need                                                  | Use                                            | Why                                                                                                                                                                                                                                                                                                                                                         |
+| ----------------------------------------------------- | ---------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Bytes already in context (ChatGPT attachment, base64) | Hosted MCP `put`                               | `files: [{ filename, contentBase64 }]`. Pass `repo` + (`pr` \| `branch`). No git inference.                                                                                                                                                                                                                                                                 |
+| File on a sandbox disk, shell but no CLI              | Hosted MCP `sign_upload_url`                   | Returns an `uploadUrl` for each file. Send the file to it within 15 minutes; it takes files up to the plan's upload limit and returns the same result as `put`. With `pr`/`issue`, call `comment` once after. The sandbox must be able to reach agents.uploads.sh.                                                                                          |
+| File already at a public link                         | CLI `put --url` or hosted MCP `put`            | CLI: `uploads put --url https://… --pr 123`. Hosted: `{ contentUrl }` (filename optional when the link ends in a file name). Uploads fetches it without your sign-in, so the link must be public. The hosted server refuses private network addresses. The CLI (and local MCP) can also fetch pages on `localhost`, but not other machines on your network. |
+| List, find, metadata, comment, promote                | Either                                         | Hosted: `list`, `find_files`, `get_metadata` / `set_metadata`, `comment`, `promote`. CLI: `uploads list` / `find` / `meta` / `comment` / `attach --promote`.                                                                                                                                                                                                |
+| Recent tagged files, by pull request or by repo       | Hosted MCP `list_activity` / `list_repo_files` | Hosted only. `list_activity` groups by pull (default) or repo. `list_repo_files` needs `repo`. Times are tag metadata, not upload time. Does not publish a feed.                                                                                                                                                                                            |
+| Live page of this PR's (or repo's) screenshots        | Either                                         | CLI `uploads feed create` or MCP `feed_create`. Repo-wide: `repo` only. One PR: `repo` + `pr`, or `github` (`owner/repo#123` / a GitHub URL). Same product — not a curated gallery. `feed_get` / `uploads feed show` opens an existing feed.                                                                                                                |
+| Local path or current-branch attach                   | CLI                                            | Hosted server has no filesystem and no `attach` tool. Use `put` instead.                                                                                                                                                                                                                                                                                    |
+| `localhost` / private-network screenshot              | CLI `uploads screenshot`                       | Captures run in your local browser.                                                                                                                                                                                                                                                                                                                         |
+| Neither transport                                     | Stop                                           | Installing the CLI is not the ChatGPT path. Sign in to the hosted MCP at `https://agents.uploads.sh/mcp` instead.                                                                                                                                                                                                                                           |
 
 CLI examples in the rest of this skill assume a checkout and the `uploads`
 binary. Hosted tool contracts live under **Notes and cautions** (the MCP
@@ -292,8 +292,8 @@ shared dual-host setup applies:
 | `url`      | `storage.uploads.sh` | Durable link, click-through, non-GitHub embeds       |
 | `embedUrl` | `embed.uploads.sh`   | **GitHub PR/issue markdown** (`<img src>` / `![]()`) |
 
-`embedUrl` is the same object with badge-style no-cache headers so GitHub Camo
-revalidates after an overwrite. CLI/MCP `markdown` and the managed attachments
+`embedUrl` is the same file, served so GitHub shows the new version after an
+overwrite instead of a cached copy. CLI/MCP `markdown` and the managed attachments
 comment already prefer `embedUrl`. Override with `UPLOADS_EMBED_PUBLIC_BASE_URL`
 (empty disables; self-host set your no-cache CDN base).
 
@@ -725,8 +725,7 @@ Validated client-side, fail-fast, before uploading: key
 `^[a-z][a-z0-9._-]{0,63}$` (lowercase, dot-namespacing allowed, e.g. `gh.repo`);
 value 1–512 printable ASCII characters; `--meta k=v` may repeat up to 24 times per
 request; a value may itself contain `=` (only the first `=` splits key from value).
-`content-sha256` and `visibility` are reserved (server-computed / the real R2
-visibility gate, respectively). `uploads attach` writes its own `gh.*`
+`content-sha256` and `visibility` are reserved (Uploads sets them). `uploads attach` writes its own `gh.*`
 reserved-by-convention keys automatically — see below.
 
 `meta set` on a `gh/…`-keyed object also refreshes the managed PR/issue comment
@@ -798,9 +797,9 @@ Read them with `uploads meta get <key>` or MCP `get_metadata`; filter with
 classification writes that key. A skip does not write a safety value.
 Re-uploading identical bytes does not clear a flag. New bytes start fresh,
 and a skip on those bytes leaves the flags clear. Do not set `ai.*`
-yourself — the prefix is server-owned and the API rejects client writes. Labels are not in the put
-response; they land shortly after via `waitUntil`. Presigned uploads are
-not classified. See `docs/ops.md` (Experimental LLM file classifier).
+yourself; Uploads owns that prefix and refuses writes to it. Labels are not in the put
+response; they arrive shortly after. Files sent through `sign_upload_url` are
+not classified.
 
 Search results are paged. When more matches remain, `find` prints `truncated:
 true` and the next page's opaque `cursor` on stderr. `--json` carries the same
@@ -894,8 +893,8 @@ from `--repo` or the git remote. `--pr`/`--issue` can't be combined with `--key`
 `--ref`, or `--prefix` (the key layout is fixed), and are mutually exclusive.
 
 The example shows the predictable path for a public repo. When the GitHub App
-resolves a private repo prefix, Uploads uses `gh/private/<id>/…`. The random
-128-bit ID belongs to a branch for PRs or to the repo for issues. If the lookup
+resolves a private repo prefix, Uploads uses `gh/private/<id>/…`. The random,
+hard-to-guess ID belongs to a branch for PRs or to the repo for issues. If the lookup
 fails, Uploads falls back to the predictable path. GitHub permissions never
 restrict reads of the public URL.
 
@@ -1156,7 +1155,7 @@ uploads --api-url http://localhost:8787 doctor
 - **MCP:** `uploads mcp` (stdio) mirrors CLI tools; hosted MCP at
   `https://agents.uploads.sh/mcp` — the one to reach for when an agent has no
   local filesystem or git checkout to shell out from (send base64 content,
-  or `contentUrl` when the file is already at a public HTTPS URL). Identity:
+  or `contentUrl` when the file is already at a public link). Identity:
   `whoami` (workspace + scopes; also confirms the server is up). On the hosted
   MCP, an account in several workspaces gets `workspaces` too: a call with
   `repo` runs in the workspace that repo is linked to, or pass `workspace`. Product
@@ -1187,11 +1186,11 @@ uploads --api-url http://localhost:8787 doctor
   as paths. Hosted takes
   `files: [{ filename?, contentBase64 | contentUrl, alt? }]` (max 20/call).
   Filename is required with `contentBase64`, and optional with `contentUrl`
-  when the URL path has a leaf. Per-item `alt` overrides the top-level one.
+  when the link ends in a file name. Per-item `alt` overrides the top-level one.
   The result is `{ uploads, failures }` with per-item results. Hosted
-  `contentUrl` is HTTPS-only, does not forward auth, and rejects
-  private/internal hosts. GitHub `user-attachments` URLs are not public and
-  will fail the fetch.
+  `contentUrl` must be a public `https://` link: Uploads fetches it without
+  your sign-in and refuses private network addresses. GitHub
+  `user-attachments` links are not public, so they fail.
 
   **Hosted MCP `put` comment parity.** The hosted `put` tool
   accepts `pr`/`issue` (mutually exclusive, mirroring the CLI's `--pr`/
@@ -1296,8 +1295,3 @@ uploads --api-url http://localhost:8787 doctor
   `"other"` means it's bound to a different workspace and they won't —
   deliberately without ever naming that workspace — and `"none"` means the
   repo is unbound.
-
-- **Agents on the Worker side:** the package also exports
-  `createUploadsWorkerFileTools()` from `@buildinternet/uploads/agent` for exposing
-  upload/list/delete as AI-SDK tools inside a Worker — only relevant if you're
-  building agent tooling that runs on the server, not for everyday PR embeds.
