@@ -14,8 +14,8 @@ description: >-
 
 Anyone with the public uploads.sh link can read the file without signing in,
 even when you stage it before opening a PR. GitHub permissions do not follow
-the link. If the GitHub App resolves a private repo prefix, the URL contains
-a random 128-bit ID. Public repos and failed lookups use predictable paths.
+the link. Links for private repos include a random ID that is hard to guess.
+Links for public repos are predictable.
 
 1. Check that the user wants to share this visual through Uploads. If the user
    only asked for local inspection, keep the capture local.
@@ -63,7 +63,7 @@ Use uploads.sh when any of these are true instead:
 
 Do not mix the two on one PR: pick one so the comment history stays readable.
 Media attached with `gh` is still indexed: the GitHub App imports attachments
-from PR and issue text into the workspace. The same webhook imports public
+from PR and issue text into the workspace. It also imports public
 Cursor `cursor.com/artifacts/c/art-*` rewrite URLs from that text. To mirror
 an existing `user-attachments` image or `art-*` URL by hand, use `uploads ingest`.
 
@@ -118,13 +118,13 @@ count toward the "Check for visuals" check.
 Pick one transport and stay on it. This skill is the workflow. The
 **uploads-cli** skill owns flags and MCP tool contracts.
 
-| You have                                                        | Use                                                                                                                                                                                                                                                                                                                                                    |
-| --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| No shell (ChatGPT, or any host without a checkout)              | Hosted MCP `put` with (`contentBase64` + `filename`, or `contentUrl`) + `repo` + (`pr` or `branch`). Filename is optional with `contentUrl` when the URL path has a leaf. Embed the returned `markdown` / `embedUrl`. Never imply you can run `uploads attach ./shot.png`.                                                                             |
-| A shell and hosted MCP, but no `uploads` binary (cloud sandbox) | Hosted MCP `sign_upload_url` with `files: [{ filename }]` + `repo` + (`pr` or `branch`), then run each returned upload command (an HTTPS PUT to `https://agents.uploads.sh/u/<ticket>`). Each response carries `markdown`. With `pr`, call `comment` once after all uploads. If a proxy blocks agents.uploads.sh, report the block and ask for access. |
-| A checkout and the `uploads` binary                             | The CLI examples below. Git can fill `repo` / `branch`.                                                                                                                                                                                                                                                                                                |
-| A `localhost` page                                              | CLI only (`uploads screenshot`). Captures run in your local browser.                                                                                                                                                                                                                                                                                   |
-| Neither MCP nor the CLI                                         | Stop and say so. Installing the CLI is not the ChatGPT path.                                                                                                                                                                                                                                                                                           |
+| You have                                                        | Use                                                                                                                                                                                                                                                                                                         |
+| --------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| No shell (ChatGPT, or any host without a checkout)              | Hosted MCP `put` with (`contentBase64` + `filename`, or `contentUrl`) + `repo` + (`pr` or `branch`). Filename is optional with `contentUrl` when the link ends in a file name. Embed the returned `markdown` / `embedUrl`. Never imply you can run `uploads attach ./shot.png`.                             |
+| A shell and hosted MCP, but no `uploads` binary (cloud sandbox) | Hosted MCP `sign_upload_url` with `files: [{ filename }]` + `repo` + (`pr` or `branch`), then send each file to the `uploadUrl` returned for it. Each upload returns `markdown`. With `pr`, call `comment` once after all uploads. If the sandbox can't reach agents.uploads.sh, say so and ask for access. |
+| A checkout and the `uploads` binary                             | The CLI examples below. Git can fill `repo` / `branch`.                                                                                                                                                                                                                                                     |
+| A `localhost` page                                              | CLI only (`uploads screenshot`). Captures run in your local browser.                                                                                                                                                                                                                                        |
+| Neither MCP nor the CLI                                         | Stop and say so. Installing the CLI is not the ChatGPT path.                                                                                                                                                                                                                                                |
 
 On the hosted MCP there is no `attach` tool and the server has no git. If you
 have a checkout, read `repo` (`git remote get-url origin`) and `branch`
@@ -308,7 +308,7 @@ The comment is identified by a hidden HTML comment at the top:
 `<!-- uploads.sh:attachments ws=<workspace> -->`. Bot posts are from
 `uploads-sh[bot]`; the local-`gh` fallback uses the same marker.
 
-- **With the uploads-sh GitHub App installed** on the repo, a webhook does
+- **With the uploads-sh GitHub App installed** on the repo, the App does
   this the moment the PR opens, reopens, or gets a new commit — no CLI call
   required at all.
 - **Without the App**, the next `uploads attach` you run against that PR
@@ -377,8 +377,8 @@ through the bot or the local `gh` fallback alike. `<img src>` stays on the
 embed URL.
 
 **Comment briefly disappeared? Don't panic-repost.** If the App is installed
-and subscribed to the `issue_comment` event, a deleted or edited-out managed
-comment self-heals automatically on the next webhook delivery — no need to
+and receives comment events, a deleted or edited-out managed comment comes
+back on its own the next time GitHub notifies the App. There's no need to
 run `comment`/`attach` again just to bring it back.
 
 **Removed the wrong screenshots?** `delete` the object(s). A `gh/` attachment
