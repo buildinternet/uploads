@@ -1,5 +1,11 @@
 # @uploads/plugin
 
+## 0.6.3
+
+### Patch Changes
+
+- 125fcb0: The skills now tell the agent to send each file to the upload link `sign_upload_url` returns, instead of telling it to run a command the server sends back. They also drop protocol detail a reader doesn't need.
+
 ## 0.6.2
 
 ### Patch Changes
